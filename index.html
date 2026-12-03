@@ -1521,10 +1521,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-60"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-61"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-60");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-61");
 }
 
 function renderBoard(root, items){
@@ -3105,7 +3105,7 @@ function mergeBoard(d, force){
   sh.itemsKick = del;
   if (del.length) {
     var beforeDel = merged.length;
-    merged = merged.filter(function(x){ return !x || del.indexOf(x.id) < 0; });
+    merged = merged.filter(function(x){ return !x || del.indexOf(x.id) < 0 || DIRTY[x.id]; });
     if (merged.length !== beforeDel) changed = true;
   }
   if (merged.length !== local.length) changed = true;
@@ -3182,7 +3182,7 @@ function mergePriv(d, force){
   if (merged.length !== (pv.items || []).length) changed = true;
   if (del.length) {
     var beforeDel = merged.length;
-    merged = merged.filter(function(x){ return !x || del.indexOf(x.id) < 0; });
+    merged = merged.filter(function(x){ return !x || del.indexOf(x.id) < 0 || DIRTY[x.id]; });
     if (merged.length !== beforeDel) changed = true;
   }
   if (force) changed = true;
