@@ -693,9 +693,10 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
     <div class="panel" data-tab="more">
     <div class="sec">
       <p class="sec-t">电影 / 欧美动画检索（可选 TMDB key）</p>
-      <p class="hint">「追剧影综」里的电影 / 电视剧 / 综艺，在线搜索走 TMDB：填免费 API key 就能自动带出封面和年份。不填也能手动添加，只是没有在线搜索结果。国内网络常连不上 api.themoviedb.org，连不上就手动填。key 只保存在本机。</p>
+      <p class="hint">已默认改用国内能连通的 api.tmdb.org（旧域名），只需要 key，不用挂代理。海报走图片域名，默认 image.tmdb.org 在国内打不开，可填公共镜像 https://tmdb.orzabc.com/img。原始说明：：填免费 API key 就能自动带出封面和年份。不填也能手动添加，只是没有在线搜索结果。国内网络常连不上 api.themoviedb.org，连不上就手动填。key 只保存在本机。</p>
       <input class="field" id="setTmdb" placeholder="TMDB API key">
-      <input class="field" id="setTmdbBase" placeholder="API 域名（默认 https://api.themoviedb.org/3，有反代就填反代地址）" style="margin-top:8px">
+      <input class="field" id="setTmdbBase" placeholder="API 域名（默认 https://api.tmdb.org/3）" style="margin-top:8px">
+      <input class="field" id="setTmdbImg" placeholder="图片域名（默认 https://image.tmdb.org；被墙可填 https://tmdb.orzabc.com/img）" style="margin-top:8px">
       <div class="row" style="margin-top:9px">
         <button class="btn mint" id="btnSaveTmdb">保存 TMDB 设置</button>
         <button class="btn" id="btnTestTmdb">检测连接</button>
@@ -1478,10 +1479,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-56"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-57"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-56");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-57");
 }
 
 function renderBoard(root, items){
@@ -2289,9 +2290,18 @@ function searchBangumi(kw){
 function tmdbBase(){
   var b = (S.cfg && S.cfg.tmdbBase) || "";
   b = String(b).trim().replace(/\/+$/,"");
-  if (!b) b = "https://api.themoviedb.org/3";
+  if (!b) b = "https://api.tmdb.org/3";
   if (!/^https?:\/\//.test(b)) b = "https://" + b;
   return b;
+}
+function tmdbImgBase(){
+  var b = (S.cfg && S.cfg.tmdbImg) || "";
+  b = String(b).trim().replace(/\/+$/,"");
+  return b || "https://image.tmdb.org";
+}
+function tmdbPoster(path, size){
+  if (!path) return "";
+  return tmdbImgBase() + "/t/p/" + (size || "w185") + path;
 }
 /* TVmaze：国内直连可用、免 key、海报也能加载，作为影综搜索兜底（剧名基本是英文/原名） */
 function searchTvmaze(kw){
@@ -2339,7 +2349,7 @@ function searchTmdb(kw, wantKind){
       .map(function(m){
         var name = m.title || m.name || m.original_title || m.original_name || "";
         var date = m.release_date || m.first_air_date || "";
-        var poster = m.poster_path ? "https://image.tmdb.org/t/p/w185" + m.poster_path : "";
+        var poster = tmdbPoster(m.poster_path, "w185");
         var genres = m.genre_ids || [];
         var kind = k;
         if (k === "drama" || k === "variety") kind = (genres.indexOf(10764) >= 0) ? "variety" : "drama";
@@ -3577,6 +3587,7 @@ function bind(){
     document.getElementById("setKey").value = (S.cfg && S.cfg.key) || "";
     document.getElementById("setTmdb").value = (S.cfg && S.cfg.tmdb) || "";
     var bEl = document.getElementById("setTmdbBase"); if (bEl) bEl.value = (S.cfg && S.cfg.tmdbBase) || "";
+    var iEl = document.getElementById("setTmdbImg"); if (iEl) iEl.value = (S.cfg && S.cfg.tmdbImg) || "";
     document.getElementById("sqlBox").textContent = SQL_TEXT;
     paintAcc();
     renderMembers();
@@ -4001,9 +4012,11 @@ function bind(){
   document.getElementById("btnSaveTmdb").addEventListener("click", function(){
     var v = document.getElementById("setTmdb").value.trim();
     var b = document.getElementById("setTmdbBase").value.trim();
+    var im = document.getElementById("setTmdbImg").value.trim();
     S.cfg = S.cfg || {};
     S.cfg.tmdb = v;
     S.cfg.tmdbBase = b;
+    S.cfg.tmdbImg = im;
     localStorage.setItem(LS_CFG, JSON.stringify(S.cfg));
     toast(v || b ? "TMDB 设置已保存" : "已清空 TMDB 设置");
   });
