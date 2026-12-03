@@ -1435,10 +1435,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-52"
+    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-53"
     : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-52");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-53");
 }
 
 function renderBoard(root, items){
@@ -2557,6 +2557,7 @@ function gPush(now){
     var attempt = function(n){
       gGet().then(function(res){
         var keys = gKeys();
+        if (pruneGhostAccts(res.json.accounts || {})) { try { save(); } catch(e){} }
         if (res.json.main) mergeBoard(res.json.main, false);      /* 好友/别处的共享看板改动先并进来 */
         if (res.json.privs[keys.priv]) mergePriv(res.json.privs[keys.priv], false);
         var boardNow = gBoardSnap(), privNow = gPrivSnap();
@@ -2868,6 +2869,11 @@ function mergeBoard(d, force){
     mem = mem.filter(function(m){ return kicked.indexOf(m) < 0; });
     sh.items.forEach(function(it){
       if (Array.isArray(it.members)) it.members = it.members.filter(function(m){ return kicked.indexOf(m) < 0; });
+      /* 已被移出的人，进度/评分/评论也一并清掉，否则另一台设备会把它推回来，两边反复覆盖 */
+      ["progress", "ratings", "comments"].forEach(function(f){
+        if (!it[f] || typeof it[f] !== "object") return;
+        kicked.forEach(function(x){ if (it[f][x] !== undefined) { delete it[f][x]; changed = true; } });
+      });
       /* 已被移出的旧昵称，其历史“添加者”归到我自己的账号，避免每次同步又显示旧昵称 */
       if (it.addedBy && kicked.indexOf(it.addedBy) >= 0 && (!it.addedByUid || it.addedByUid === meKey())) {
         it.addedBy = myNick() || it.addedBy;
