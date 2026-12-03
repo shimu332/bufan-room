@@ -1424,12 +1424,39 @@ function deleteItem(id){
   save(); bump(); render();
   gPushLocal();   /* 删除立刻覆盖云端，避免 5 秒防抖期间又被旧数据合并回来 */
   toast("已删除「" + it.title + "」", function(){
-    S.data.items.splice(Math.min(idx, S.data.items.length), 0, it);
-    S.data.itemsKick = (S.data.itemsKick || []).filter(function(x){ return x !== id; });
-    save(); bump(); render();
-    gPushLocal();   /* 同步撤销结果：把云端墓碑一并清掉，否则下次拉取又会被过滤掉 */
-    toast("已恢复");
+    restoreAfterDelete(it, idx);
   }, 5000);
+}
+/* 撤销删除：本地恢复 + 清云端墓碑 + 本机保护，避免下次同步又被过滤掉 */
+function restoreAfterDelete(it, idx){
+  if (!it || !it.id) return;
+  S.data.items.splice(Math.min(idx, S.data.items.length), 0, it);
+  S.data.itemsKick = (S.data.itemsKick || []).filter(function(x){ return x !== it.id; });
+  DIRTY[it.id] = 1;   /* 推送成功前，合并逻辑以本机为准 */
+  save(); bump(); render();
+  stripCloudKick(it.id);
+  toast("已恢复");
+}
+function stripCloudKick(id){
+  if (!isGitee()) return;
+  var keys = gKeys();
+  gGet().then(function(res){
+    var payload = { v: 2, updatedAt: Date.now(), main: null,
+      privs: res.json.privs || {}, accounts: upsertLocalAcct(res.json.accounts || {}) };
+    var board = gBoardSnap(); board.updatedAt = Date.now(); payload.main = board;
+    board.itemsKick = (board.itemsKick || []).filter(function(x){ return x !== id; });
+    Object.keys(payload.privs || {}).forEach(function(pk){
+      var pv = payload.privs[pk];
+      if (pv && Array.isArray(pv.itemsKick)) {
+        pv.itemsKick = pv.itemsKick.filter(function(x){ return x !== id; });
+      }
+    });
+    var pv = gPrivSnap(); pv.updatedAt = Date.now(); payload.privs[keys.priv] = pv;
+    return gPut(payload, res.sha);
+  }).then(function(w){
+    if (w && w.ok) { delete DIRTY[id]; try { save(); } catch(e){} }
+    /* 失败则保留 DIRTY 保护本地副本，下一次常规推送再清墓碑 */
+  }).catch(function(){});
 }
 
 function openLightbox(src){
@@ -1494,10 +1521,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-59"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-60"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-59");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-60");
 }
 
 function renderBoard(root, items){
