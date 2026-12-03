@@ -406,6 +406,23 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
 #sheetSettings .grab{display:none}
 #sheetSettings .sheet-in{max-width:none;padding:0 16px}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+/* 首次进入：账号注册 / 登录卡片（居中，替代原昵称 prompt） */
+#sheetAuth{left:50%;right:auto;top:50%;bottom:auto;width:calc(100% - 36px);max-width:360px;
+  max-height:86vh;transform:translate(-50%,-46%) scale(.96);opacity:0;border-radius:22px;
+  border:1px solid var(--line);padding:22px 0 20px;
+  transition:transform .24s cubic-bezier(.32,.9,.3,1),opacity .22s;z-index:42}
+#sheetAuth.on{transform:translate(-50%,-50%) scale(1);opacity:1}
+#sheetAuth .sheet-in{padding:0 18px}
+#sheetAuth .grab{display:none}
+.auth-brand{display:flex;align-items:center;gap:10px;justify-content:center}
+.auth-brand .mark{width:38px;height:38px;border-radius:11px;background:var(--primary);color:var(--on-primary);
+  display:grid;place-items:center;font-size:18px;font-weight:700}
+.auth-brand h2{font-size:19px}
+.auth-sub{font-size:12px;color:var(--dim2);text-align:center;margin:8px 0 14px;line-height:1.6}
+.auth-err{font-size:12px;color:#B3261E;min-height:16px;margin:6px 0 0}
+#btnAuthGo{margin-top:4px}
+.auth-tip{font-size:11px;color:var(--dim2);line-height:1.7;margin-top:12px}
 .side-x{border:0;background:#EEF0F4;color:#4A4F57;width:32px;height:32px;border-radius:50%;font-size:19px;line-height:1;font-family:inherit;cursor:pointer}
 </style>
 </head>
@@ -507,6 +524,29 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
     </div>
     <p class="hint" id="searchHit" style="margin:10px 0 2px"></p>
     <button class="btn btn-full primary" id="btnSearchDone">完成</button>
+  </div>
+</div>
+
+<div class="sheet" id="sheetAuth">
+  <div class="sheet-in">
+    <div class="auth-brand"><div class="mark">番</div><h2>补番室</h2></div>
+    <p class="auth-sub">注册一个账号，好友登录同一账号就能看到彼此的进度和评分</p>
+    <div class="tabbar" id="authTabs">
+      <button class="tab on" data-a="reg">注册</button>
+      <button class="tab" data-a="login">登录</button>
+    </div>
+    <div class="row">
+      <input class="field" id="authUid" placeholder="账号（数字或字母，注册后固定）" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="row" id="authNickRow" style="margin-top:8px">
+      <input class="field" id="authNick" placeholder="昵称（好友看到的名字，可随时改）" autocomplete="off">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input class="field" id="authPass" placeholder="密码（至少 4 位）" type="password" autocomplete="off">
+    </div>
+    <p class="auth-err" id="authErr"></p>
+    <button class="btn btn-full primary" id="btnAuthGo">注册并进入</button>
+    <p class="auth-tip" id="authTip"></p>
   </div>
 </div>
 
@@ -953,11 +993,7 @@ function toast(msg, undoFn, ms){
 function fmtScore(n){ return (Math.round(n * 10) / 10).toFixed(1); }
 
 function ensureMe(){
-  if (!S.me) {
-    var n = window.prompt("给自己起个昵称（好友会看到你的进度和评分）", "番友" + Math.floor(Math.random() * 90 + 10));
-    S.me = (n || "我").trim() || "我";
-    save();
-  }
+  if (!S.account && !S.me) return "";   /* 尚未注册/登录：由首启账号卡片接管 */
   addMember(meKey());
   return S.me;
 }
@@ -1354,10 +1390,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-48"
+    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-49"
     : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-48");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-49");
 }
 
 function renderBoard(root, items){
@@ -2951,10 +2987,18 @@ function accountLogin(){
   var uid = (document.getElementById("accUidIn").value || "").trim();
   var nick = (document.getElementById("accNickIn").value || "").trim();
   var pass = (document.getElementById("accPassIn").value || "").trim();
-  if (!/^\d{1,}$/.test(uid)) { toast("账号填数字即可，不限位数"); return; }
+  if (!/^[0-9A-Za-z_\-\u4e00-\u9fa5]{2,20}$/.test(uid)) { toast("账号 2～20 位字母/数字/下划线"); return; }
   if (pass.length < 4) { toast("密码至少 4 位"); return; }
   if (isGitee()) { giteeLogin(uid, nick, pass); return; }
-  if (!isOnline()) { toast("先在上面配好 Gitee 仓库，或填 Supabase 地址和 key"); return; }
+  /* 没配云端时，本机注册过的账号也能直接登录 */
+  var lm = localAccts(), lac = lm[acctId(uid)];
+  if (lac) {
+    if (lac.hash !== hashPass(uid, pass)) { toast("密码不对，再试一次"); return; }
+    finishAuth(lac.uid, lac.nick || lac.uid, lac.hash);
+    toast("已登录账号 " + lac.uid);
+    return;
+  }
+  toast("没找到这个账号：先在首启卡片注册，或配好 Gitee 仓库"); return;
   var id = acctId(uid), hash = hashPass(uid, pass);
   var useNick = nick || uid;
   setPill(true, "登录中…");
@@ -3010,6 +3054,98 @@ function accountLogin(){
 function accountLogout(){
   S.account = null; saveAcc(); paintAcc();
   toast("已退出账号，本机数据还在");
+}
+
+/* ---------- 首启账号卡片：注册 / 登录 ---------- */
+var AUTH_TAB = "reg";
+var LOCAL_ACC_LS = "fanqie_accts_local_v1";
+
+function localAccts(){
+  try { return JSON.parse(localStorage.getItem(LOCAL_ACC_LS) || "{}") || {}; } catch(e){ return {}; }
+}
+function saveLocalAccts(m){
+  try { localStorage.setItem(LOCAL_ACC_LS, JSON.stringify(m)); } catch(e){}
+}
+function authErr(msg){
+  var el = document.getElementById("authErr");
+  if (el) el.textContent = msg || "";
+}
+function setAuthTab(t){
+  AUTH_TAB = t;
+  Array.prototype.forEach.call(document.querySelectorAll("#authTabs .tab"), function(b){
+    b.classList.toggle("on", b.getAttribute("data-a") === t);
+  });
+  var nickRow = document.getElementById("authNickRow");
+  if (nickRow) nickRow.hidden = (t === "login");
+  document.getElementById("btnAuthGo").textContent = t === "reg" ? "注册并进入" : "登录";
+  var tip = document.getElementById("authTip");
+  if (tip) tip.innerHTML = t === "reg"
+    ? "账号和密码以后换设备登录用；昵称只是展示名字，随时能改。"
+    : "用注册时的账号和密码登录，你的看板和进度会跟着回来。";
+  authErr("");
+}
+function openAuth(){
+  setAuthTab("reg");
+  var tip = document.getElementById("authTip");
+  if (tip && !isGitee()) {
+    tip.innerHTML = "现在还没配云端同步，账号只记在这台设备上；要和朋友同步，登录后到「设置 → 同步」填一次 Gitee 仓库。";
+  }
+  document.getElementById("authUid").value = "";
+  document.getElementById("authNick").value = "";
+  document.getElementById("authPass").value = "";
+  showSheet("sheetAuth");
+  setTimeout(function(){ try { document.getElementById("authUid").focus(); } catch(e){} }, 260);
+}
+/* 本地建号的兜底：没有云端配置时，账号只存在这台设备 */
+function finishAuth(uid, nick, hash){
+  var prev = S.me || "";
+  S.account = { uid: uid, nick: nick, hash: hash };
+  saveAcc();
+  ACCT_MAP[String(uid)] = nick;   /* 成员/评论按账号键显示昵称，不露数字或字母账号 */
+  try { localStorage.setItem("fanqie_acmap_v1", JSON.stringify(ACCT_MAP)); } catch(e){}
+  S.me = nick;
+  if (prev && prev !== nick) renameMember(prev, meKey());
+  addMember(meKey());
+  save();
+  paintAcc(); render();
+  document.getElementById("btnMe").textContent = (nick || "我").slice(0, 1);
+  closeSheets();
+}
+function authGo(){
+  var uid = (document.getElementById("authUid").value || "").trim();
+  var nick = (document.getElementById("authNick").value || "").trim();
+  var pass = (document.getElementById("authPass").value || "").trim();
+  authErr("");
+  if (!uid) { authErr("先填账号"); return; }
+  if (!/^[0-9A-Za-z_\-\u4e00-\u9fa5]{2,20}$/.test(uid)) { authErr("账号 2～20 位，字母/数字/下划线，中文也行"); return; }
+  if (pass.length < 4) { authErr("密码至少 4 位"); return; }
+  if (AUTH_TAB === "reg" && !nick) { authErr("注册时填个昵称，好友会看到"); return; }
+  nick = nick || uid;
+
+  if (isGitee()) {          /* 有云端仓库：走 Gitee 账号表，账号跨设备通用 */
+    giteeLogin(uid, nick, pass);
+    var m0 = localAccts();
+    m0[acctId(uid)] = { uid: uid, nick: nick, hash: hashPass(uid, pass), at: Date.now() };
+    saveLocalAccts(m0);
+    document.getElementById("authPass").value = "";
+    authErr("正在连接云端…");
+    return;
+  }
+
+  var m = localAccts(), id = acctId(uid), hash = hashPass(uid, pass);
+  var acc = m[id];
+  if (AUTH_TAB === "reg") {
+    if (acc) { authErr("这个账号已存在，切到「登录」"); setAuthTab("login"); return; }
+    m[id] = { uid: uid, nick: nick, hash: hash, at: Date.now() };
+    saveLocalAccts(m);
+    finishAuth(uid, nick, hash);
+    toast("账号 " + uid + " 已创建，昵称 " + nick);
+  } else {
+    if (!acc) { authErr("没有这个账号，先注册一个"); setAuthTab("reg"); return; }
+    if (acc.hash !== hash) { authErr("密码不对，再试一次"); return; }
+    finishAuth(acc.uid, acc.nick || acc.uid, hash);
+    toast("欢迎回来，" + (acc.nick || acc.uid));
+  }
 }
 
 function pullCloud(){
@@ -3089,7 +3225,7 @@ function showSheet(id){
 }
 function closeSheets(){
   document.getElementById("mask").classList.remove("on");
-  ["sheetDetail", "sheetAdd", "sheetSearch", "sheetSettings"].forEach(function(id){
+  ["sheetDetail", "sheetAdd", "sheetSearch", "sheetSettings", "sheetAuth"].forEach(function(id){
     document.getElementById(id).classList.remove("on");
   });
   document.body.classList.remove("lock-scroll");
@@ -3133,8 +3269,21 @@ function bind(){
     });
   });
 
-  if (!S.data.members.length) { S.data.members.push(S.me); save(); }
+  if (S.me && !S.data.members.length) { S.data.members.push(S.me); save(); }
   paintAcc();
+  /* 首启账号卡片 */
+  document.getElementById("btnAuthGo").addEventListener("click", authGo);
+  Array.prototype.forEach.call(document.querySelectorAll("#authTabs .tab"), function(b){
+    b.addEventListener("click", function(){ setAuthTab(b.getAttribute("data-a")); });
+  });
+  ["authUid", "authNick", "authPass"].forEach(function(id){
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", function(){ authErr(""); });
+    el.addEventListener("keydown", function(ev){
+      if (ev.key === "Enter") { ev.preventDefault(); authGo(); }
+    });
+  });
   document.getElementById("btnMe").textContent = (S.me || "我").slice(0, 1);
   document.getElementById("btnMe").addEventListener("click", function(){
     document.getElementById("setName").value = S.me || "";
@@ -4040,6 +4189,8 @@ S.fromCloud = true; try { save(); } finally { S.fromCloud = false; }
 initTheme();
 bind();
 render();
+/* 没有账号且没有昵称：首启直接弹注册/登录 */
+if (!S.account && !S.me) setTimeout(openAuth, 300);
 /* 自愈：墓碑里若误伤了我自己，直接摘掉 */
 (function(){
   var mine = [myNick(), S.me, meKey()].filter(Boolean).map(String);
