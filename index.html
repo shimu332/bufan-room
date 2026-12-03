@@ -1029,7 +1029,8 @@ function applyTheme(t){
   if (b) b.textContent = t === "dark" ? "☀️" : "🌙";
 }
 function initTheme(){
-  var t = localStorage.getItem(LS_THEME) === "dark" ? "dark" : "light";
+  var t = "light";
+  try { t = localStorage.getItem(LS_THEME) === "dark" ? "dark" : "light"; } catch(e) { t = "light"; }
   applyTheme(t);
 }
 function toast(msg, undoFn, ms){
@@ -1517,10 +1518,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-73"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-74"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-73");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-74");
 }
 
 function renderBoard(root, items){
@@ -3695,8 +3696,8 @@ function bind(){
   document.getElementById("btnTheme").addEventListener("click", function(){
     var cur = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
     var next = cur === "dark" ? "light" : "dark";
-    localStorage.setItem(LS_THEME, next);
     applyTheme(next);
+    try { localStorage.setItem(LS_THEME, next); } catch(e) {}
     toast(next === "dark" ? "已切换到黑夜模式" : "已切换到白天模式");
   });
   document.querySelectorAll("#tabbar .tab").forEach(function(b){
