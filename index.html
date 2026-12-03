@@ -1378,6 +1378,14 @@ function scoreCount(it){
   Object.keys(it.ratings || {}).forEach(function(k){ if (it.ratings[k] && it.ratings[k].score) n++; });
   return n;
 }
+function commentCount(it){
+  var list = it.comments || [], n = 0;
+  list.forEach(function(c){
+    n++;
+    if (Array.isArray(c.replies)) n += c.replies.length;
+  });
+  return n;
+}
 function myProgress(it){ return (it.progress && it.progress[meKey()]) || 0; }
 function isMovie(it){ return it.kind === "m" || it.kind === "movie"; }
 /* 内容类型：番剧 / 动漫电影(m) / 电影 / 电视剧 / 综艺 —— 前两类归「追番」，后三类归「追剧影综」 */
@@ -1489,10 +1497,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-65"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-66"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-65");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-66");
 }
 
 function renderBoard(root, items){
@@ -1540,6 +1548,7 @@ function card(it){
         + seasonBadge(it) + movieTag(it)
         + (sc ? '<span class="score-badge">★ ' + fmtScore(avg) + '</span><span>' + sc + '人评</span>'
               : '<span>还没人评分</span>')
+        + (commentCount(it) ? '<span>' + commentCount(it) + '条评论</span>' : '')
       + '</div>'
       + (it.note ? '<div class="card-note">' + esc(it.note) + '</div>' : '')
     + '</div>'
