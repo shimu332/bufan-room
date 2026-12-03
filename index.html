@@ -928,12 +928,22 @@ function ensureComments(it){
   return it;
 }
 
+/* 评论/追评删除墓碑：记下被删 id，下行合并时跳过，避免被云端旧副本补回复活 */
+function kickCommentId(id){
+  if (!id) return;
+  [S.data, S.shared, S.privData].forEach(function(b){
+    if (!b) return;
+    b.commentsKick = b.commentsKick || [];
+    if (b.commentsKick.indexOf(id) < 0) b.commentsKick.push(id);
+  });
+}
 function load(){
   try {
     var d = JSON.parse(localStorage.getItem(LS) || "null");
     if (d && Array.isArray(d.items)) {
       d.members = d.members || [];
   d.itemsKick = d.itemsKick || [];
+  d.commentsKick = d.commentsKick || [];
       d.room = d.room || genRoom();
       d.rev = d.rev || 0;
       d.title = d.title || "补番室";
@@ -951,7 +961,7 @@ function load(){
 function loadPriv(){
   try {
     var d = JSON.parse(localStorage.getItem(PRIV_LS) || "null");
-    if (d && Array.isArray(d.items)) { d.members = d.members || []; (d.items || []).forEach(ensureComments); return d; }
+    if (d && Array.isArray(d.items)) { d.members = d.members || []; d.commentsKick = d.commentsKick || []; (d.items || []).forEach(ensureComments); return d; }
   } catch(e){}
   return { members: [], items: [], rev: 0, updatedAt: 0 };
 }
@@ -1507,10 +1517,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-71"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-72"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-71");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-72");
 }
 
 function renderBoard(root, items){
@@ -2763,11 +2773,13 @@ function gBoardSnap(){
   ensureAuthors(sh);
   return { items: sh.items || [], members: sh.members || [], room: sh.room || "",
     membersKick: sh.membersKick || [], itemsKick: sh.itemsKick || [],
+    commentsKick: sh.commentsKick || [],
     rev: sh.rev || 0, updatedAt: sh.updatedAt || 0 };
 }
 function gPrivSnap(){
   var pv = normPriv(S.privData);
-  return { items: pv.items || [], members: pv.members || [], itemsKick: pv.itemsKick || [], rev: pv.rev || 0,
+  return { items: pv.items || [], members: pv.members || [], itemsKick: pv.itemsKick || [],
+    commentsKick: pv.commentsKick || [], rev: pv.rev || 0,
     updatedAt: pv.updatedAt || 0 };
 }
 /* 比较两端内容时忽略易变字段，否则两台设备会互相以为对方改了东西，无限来回推送 */
@@ -3015,6 +3027,7 @@ function normPriv(d){
   d = d || {};
   if (!Array.isArray(d.items)) d.items = [];
   d.members = d.members || [];
+  d.commentsKick = d.commentsKick || [];
   d.rev = d.rev || 0;
   d.updatedAt = d.updatedAt || 0;
   return d;
@@ -3088,11 +3101,20 @@ function mergeBoard(d, force){
         if (base[k][key] === undefined) base[k][key] = other[k][key];
       });
     });
+    var ckick = sh.commentsKick || [];
     if (Array.isArray(other.comments) && other.comments.length) {
       base.comments = base.comments || [];
       var ids = {};
       base.comments.forEach(function(c){ if (c && c.id) ids[c.id] = 1; });
-      other.comments.forEach(function(c){ if (c && c.id && !ids[c.id]) base.comments.push(c); });
+      other.comments.forEach(function(c){
+        if (c && c.id && !ids[c.id] && ckick.indexOf(c.id) < 0) {
+          if (Array.isArray(c.replies)) c.replies = c.replies.filter(function(r){ return !r || ckick.indexOf(r.id) < 0; });
+          base.comments.push(c);
+        }
+      });
+      base.comments.forEach(function(c){
+        if (c && Array.isArray(c.replies)) c.replies = c.replies.filter(function(r){ return !r || ckick.indexOf(r.id) < 0; });
+      });
     }
     byId[it.id] = base;
     if (!mine && JSON.stringify(base) !== before) changed = true;   /* 云端条目有实际变化，必须重绘 */
@@ -3101,6 +3123,9 @@ function mergeBoard(d, force){
   var del = (sh.itemsKick || []).slice();
   (d.itemsKick || []).forEach(function(x){ if (del.indexOf(x) < 0) { del.push(x); changed = true; } });
   sh.itemsKick = del;
+  var ckickAll = (sh.commentsKick || []).slice();
+  (d.commentsKick || []).forEach(function(x){ if (ckickAll.indexOf(x) < 0) { ckickAll.push(x); changed = true; } });
+  sh.commentsKick = ckickAll;
   if (del.length) {
     var beforeDel = merged.length;
     merged = merged.filter(function(x){ return !x || del.indexOf(x.id) < 0 || DIRTY[x.id]; });
@@ -3167,11 +3192,20 @@ function mergePriv(d, force){
       base[k] = base[k] || {};
       Object.keys(other[k]).forEach(function(key){ if (base[k][key] === undefined) base[k][key] = other[k][key]; });
     });
+    var pkick = pv.commentsKick || [];
     if (Array.isArray(other.comments) && other.comments.length) {
       base.comments = base.comments || [];
       var ids = {};
       base.comments.forEach(function(c){ if (c && c.id) ids[c.id] = 1; });
-      other.comments.forEach(function(c){ if (c && c.id && !ids[c.id]) base.comments.push(c); });
+      other.comments.forEach(function(c){
+        if (c && c.id && !ids[c.id] && pkick.indexOf(c.id) < 0) {
+          if (Array.isArray(c.replies)) c.replies = c.replies.filter(function(r){ return !r || pkick.indexOf(r.id) < 0; });
+          base.comments.push(c);
+        }
+      });
+      base.comments.forEach(function(c){
+        if (c && Array.isArray(c.replies)) c.replies = c.replies.filter(function(r){ return !r || pkick.indexOf(r.id) < 0; });
+      });
     }
     byId[it.id] = base;
     if (!mine && JSON.stringify(base) !== before) changed = true;
@@ -3191,6 +3225,9 @@ function mergePriv(d, force){
   for (var k2 in d) if (k2 !== "items" && k2 !== "itemsKick" && k2 !== "updatedAt") out[k2] = out[k2] === undefined ? d[k2] : out[k2];
   out.items = merged;
   out.itemsKick = del;
+  var pkickAll = (pv.commentsKick || []).slice();
+  (d.commentsKick || []).forEach(function(x){ if (pkickAll.indexOf(x) < 0) pkickAll.push(x); });
+  out.commentsKick = pkickAll;
   out.updatedAt = Math.max(pv.updatedAt || 0, d.updatedAt || 0, Date.now());
   out.room = pv.room || d.room || "";
   S.privData = out;
@@ -3786,7 +3823,9 @@ function bind(){
       var cid = dc.getAttribute("data-del-cid");
       if (it2 && Array.isArray(it2.comments)) {
         it2.comments = it2.comments.filter(function(c){ return c.id !== cid; });
+        kickCommentId(cid);
         save(); bump(); render(); openDetail(it2.id);
+        showDetailView("comments");
         toast("已删除评论");
       }
       return;
@@ -3799,7 +3838,9 @@ function bind(){
         var c3 = it3.comments.find(function(x){ return x.id === rcid; });
         if (c3 && Array.isArray(c3.replies)) {
           c3.replies = c3.replies.filter(function(r){ return r.id !== rid; });
+          kickCommentId(rid);
           save(); bump(); render(); openDetail(it3.id);
+          showDetailView("comments");
           toast("已删除追评");
         }
       }
