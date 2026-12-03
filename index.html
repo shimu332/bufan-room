@@ -1489,10 +1489,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-64"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-65"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-64");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-65");
 }
 
 function renderBoard(root, items){
@@ -2145,7 +2145,8 @@ function bgmInit(){
         if (!z || !j) continue;
         var kz = normKey(z), kj = normKey(j);
         if (kz && !cn[kz]) cn[kz] = j;
-        if (kj && !ja[kj]) ja[kj] = z;
+        /* 同一个日文原名可能对应多条：优先保留中文译名，而不是英文别名 */
+        if (kj && (!ja[kj] || (!/[\u4e00-\u9fa5]/.test(ja[kj]) && /[\u4e00-\u9fa5]/.test(z)))) ja[kj] = z;
         var kc = kj.replace(/[\s\u30fb\uff65.!?！？~～\-ー]/g, "");
         if (kc && !ja["#"+kc]) ja["#"+kc] = z;
       }
