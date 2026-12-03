@@ -866,6 +866,19 @@ function nickOfUid(uid){
   return ACCT_MAP[String(uid)] || "";
 }
 /* 改昵称后把新昵称写回云端账号表，好友那边角标就会显示我的当前昵称 */
+function localAccountRecord(){
+  if (!S.account) return null;
+  var uid = String(S.account.uid || S.account.name || "");
+  if (!uid) return null;
+  return { uid: uid, nick: S.account.nick || "", hash: S.account.hash || "" };
+}
+function upsertLocalAcct(accounts){
+  var rec = localAccountRecord();
+  accounts = accounts || {};
+  if (rec) accounts[acctId(rec.uid)] = rec;
+  noteAccts(accounts);
+  return accounts;
+}
 function pushAcctNick(nick){
   if (!isGitee() || !S.account) return;
   var id = acctId(S.account.uid || S.account.name);
@@ -1479,10 +1492,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-57"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-58"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-57");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-58");
 }
 
 function renderBoard(root, items){
@@ -2710,8 +2723,15 @@ function ensureAuthors(board){
     cand.forEach(function(c){
       if (kick.indexOf(c) >= 0) return;
       if (board.members.indexOf(c) < 0) board.members.push(c);
+      it.members = it.members || [];
+      if (it.members.indexOf(c) < 0) it.members.push(c);
     });
+    if (it.addedByUid && it.addedBy) {
+      var au = String(it.addedByUid);
+      if (!kick.includes(au) && ACCT_MAP[au] !== it.addedBy) ACCT_MAP[au] = it.addedBy;
+    }
   });
+  try { localStorage.setItem("fanqie_acmap_v1", JSON.stringify(ACCT_MAP)); } catch(e){}
   return board;
 }
 function gBoardSnap(){
@@ -2762,12 +2782,13 @@ function gPush(now){
         if (pruneGhostAccts(res.json.accounts || {})) { try { save(); } catch(e){} }
         if (res.json.main) mergeBoard(res.json.main, false);      /* 好友/别处的共享看板改动先并进来 */
         if (res.json.privs[keys.priv]) mergePriv(res.json.privs[keys.priv], false);
+        var accountsNow = upsertLocalAcct(res.json.accounts || {});
         var boardNow = gBoardSnap(), privNow = gPrivSnap();
         var changed = res.sha ? (coreOf(res.json.main, res.json.privs[keys.priv]) !== coreOf(boardNow, privNow)) : true;
         if (!changed) { setPill(true, "已同步"); gSyncLock = false; gFailCount = 0; return; }
         var nowTs = Date.now();
         var payload = { v: 2, updatedAt: nowTs, main: null, privs: res.json.privs,
-          accounts: res.json.accounts || {} };
+          accounts: accountsNow };
         var board = gBoardSnap(); board.updatedAt = nowTs; payload.main = board;
         var pv = gPrivSnap(); pv.updatedAt = nowTs; payload.privs[keys.priv] = pv;
         return gPut(payload, res.sha).then(function(w){
@@ -2803,7 +2824,7 @@ function gPushLocal(){
     var keys = gKeys();
     var nowTs = Date.now();
     var payload = { v: 2, updatedAt: nowTs, main: null, privs: res.json.privs || {},
-      accounts: res.json.accounts || {} };
+      accounts: upsertLocalAcct(res.json.accounts || {}) };
     var board = gBoardSnap(); board.updatedAt = nowTs; payload.main = board;
     var pv = gPrivSnap(); pv.updatedAt = nowTs; payload.privs[keys.priv] = pv;
     return gPut(payload, res.sha);
