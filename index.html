@@ -695,8 +695,9 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
       <p class="sec-t">电影 / 欧美动画检索（可选 TMDB key）</p>
       <p class="hint">「追剧影综」里的电影 / 电视剧 / 综艺，在线搜索走 TMDB：填免费 API key 就能自动带出封面和年份。不填也能手动添加，只是没有在线搜索结果。国内网络常连不上 api.themoviedb.org，连不上就手动填。key 只保存在本机。</p>
       <input class="field" id="setTmdb" placeholder="TMDB API key">
+      <input class="field" id="setTmdbBase" placeholder="API 域名（默认 https://api.themoviedb.org/3，有反代就填反代地址）" style="margin-top:8px">
       <div class="row" style="margin-top:9px">
-        <button class="btn mint" id="btnSaveTmdb">保存 TMDB key</button>
+        <button class="btn mint" id="btnSaveTmdb">保存 TMDB 设置</button>
         <button class="btn" id="btnTestTmdb">检测连接</button>
       </div>
       <p class="hint" id="tmdbStatus" style="margin-top:8px"></p>
@@ -1477,10 +1478,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-55"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-56"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-55");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-56");
 }
 
 function renderBoard(root, items){
@@ -1886,7 +1887,9 @@ function setAddKind(k){
   if (kw) kw.placeholder = S.addKind === "tv" ? "输入番名，例如「进击的巨人」" : "输入" + label + "名，例如「" + (S.addKind === "movie" ? "流浪地球" : S.addKind === "drama" ? "狂飙" : "奔跑吧") + "」";
   if (tipEl) tipEl.textContent = S.addKind === "tv"
     ? "在线搜索（自动带出封面和年份，搜不到可手动填）"
-    : "在线搜索（走 TMDB，需要先在设置里填 TMDB key）";
+    : (S.addKind === "movie"
+        ? "在线搜索走 TMDB（需要 key；连不上可在设置里换反代域名）"
+        : "在线搜索：TVmaze 免 key（用英文原名搜更准）＋ TMDB（可选）");
   if (ep) {
     var isMov = S.addKind === "movie";
     ep.style.display = isMov ? "none" : "";
@@ -2283,12 +2286,46 @@ function searchBangumi(kw){
   }).catch(function(){ return []; });
 }
 
+function tmdbBase(){
+  var b = (S.cfg && S.cfg.tmdbBase) || "";
+  b = String(b).trim().replace(/\/+$/,"");
+  if (!b) b = "https://api.themoviedb.org/3";
+  if (!/^https?:\/\//.test(b)) b = "https://" + b;
+  return b;
+}
+/* TVmaze：国内直连可用、免 key、海报也能加载，作为影综搜索兜底（剧名基本是英文/原名） */
+function searchTvmaze(kw){
+  var url = "https://api.tvmaze.com/search/shows?q=" + encodeURIComponent(kw);
+  return fetch(url).then(function(r){
+    if (!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function(arr){
+    return (arr || []).map(function(x){
+      var sh = x.show || {};
+      var img = (sh.image && (sh.image.medium || sh.image.original)) || "";
+      var genres = sh.genres || [];
+      var kind = (genres.indexOf("Reality") >= 0 || genres.indexOf("Talk Show") >= 0) ? "variety" : "drama";
+      return {
+        t: sh.name || "",
+        sub: (sh.network && sh.network.name) || "",
+        cover: img,
+        ep: 0,
+        y: sh.premiered ? String(sh.premiered).slice(0,4) : "",
+        kind: kind,
+        desc: (sh.summary || "").replace(/<[^>]+>/g, ""),
+        from: "TVmaze"
+      };
+    }).filter(function(x){ return x.t; });
+  });
+}
+
 function searchTmdb(kw, wantKind){
   var key = S.cfg && S.cfg.tmdb;
   if (!key) return Promise.resolve([]);
   var k = wantKind || "movie";
   var type = (k === "drama" || k === "variety") ? "tv" : "multi";
-  var url = "https://api.themoviedb.org/3/search/" + type + "?query=" + encodeURIComponent(kw)
+  var base = tmdbBase();
+  var url = base + "/search/" + type + "?query=" + encodeURIComponent(kw)
     + "&api_key=" + encodeURIComponent(key) + "&language=zh-CN";
   return fetch(url).then(function(r){
     if (!r.ok) throw new Error("http " + r.status);
@@ -2364,7 +2401,7 @@ function doSearch(){
     });
   }
 
-  var done = 0, total = isAnime ? 3 : 1;
+  var done = 0, total = isAnime ? 3 : 0;
   function take(list){
     if (token !== S.searchToken) return;
     if (list && list.length) { pushUnique(list); rank(); merged = decorateResults(merged, kw); paint(merged); }
@@ -2395,10 +2432,16 @@ function doSearch(){
     searchAniList(kw).then(take, function(){ take([]); });
     searchTmdb(kw, "movie").then(take, function(){ take([]); });
     searchBangumi(kw).then(take, function(){ take([]); });
-  } else if (S.cfg && S.cfg.tmdb) {
-    searchTmdb(kw, k).then(take, function(){ take([]); });
   } else {
-    document.getElementById("resList").innerHTML = '<div class="hint">搜索影综需要 TMDB key：设置 → TMDB 里填一个。<br>国内网络常连不上 api.themoviedb.org，这种情况直接在下面手动填写也能加。</div>';
+    var srcs = [];
+    if (S.cfg && S.cfg.tmdb) srcs.push(function(){ return searchTmdb(kw, k); });
+    if (k !== "movie") srcs.push(function(){ return searchTvmaze(kw); });
+    total = srcs.length;
+    if (!total) {
+      document.getElementById("resList").innerHTML = '<div class="hint">电影目前只能靠 TMDB 搜，而 TMDB 这边连不上。<br>解决办法：设置 → TMDB 里把「API 域名」换成你自己的反代地址（或全局挂代理后填 api.themoviedb.org 用的代理域名）。<br>不想折腾就直接在下面手动填，一样能加。</div>';
+    } else {
+      srcs.forEach(function(fn){ fn().then(take, function(){ take([]); }); });
+    }
   }
 }
 
@@ -3533,6 +3576,7 @@ function bind(){
     document.getElementById("setUrl").value = (S.cfg && S.cfg.url) || "";
     document.getElementById("setKey").value = (S.cfg && S.cfg.key) || "";
     document.getElementById("setTmdb").value = (S.cfg && S.cfg.tmdb) || "";
+    var bEl = document.getElementById("setTmdbBase"); if (bEl) bEl.value = (S.cfg && S.cfg.tmdbBase) || "";
     document.getElementById("sqlBox").textContent = SQL_TEXT;
     paintAcc();
     renderMembers();
@@ -3574,6 +3618,7 @@ function bind(){
     document.getElementById("setUrl").value = (S.cfg && S.cfg.url) || "";
     document.getElementById("setKey").value = (S.cfg && S.cfg.key) || "";
     document.getElementById("setTmdb").value = (S.cfg && S.cfg.tmdb) || "";
+    var bEl = document.getElementById("setTmdbBase"); if (bEl) bEl.value = (S.cfg && S.cfg.tmdbBase) || "";
     document.getElementById("sqlBox").textContent = SQL_TEXT;
     renderMembers();
     fillGitee();
@@ -3955,17 +4000,19 @@ function bind(){
   document.getElementById("btnConnect").addEventListener("click", connect);
   document.getElementById("btnSaveTmdb").addEventListener("click", function(){
     var v = document.getElementById("setTmdb").value.trim();
+    var b = document.getElementById("setTmdbBase").value.trim();
     S.cfg = S.cfg || {};
     S.cfg.tmdb = v;
+    S.cfg.tmdbBase = b;
     localStorage.setItem(LS_CFG, JSON.stringify(S.cfg));
-    toast(v ? "TMDB key 已保存" : "已清空 TMDB key");
+    toast(v || b ? "TMDB 设置已保存" : "已清空 TMDB 设置");
   });
   document.getElementById("btnTestTmdb").addEventListener("click", function(){
     var v = (document.getElementById("setTmdb").value || "").trim();
     var st = document.getElementById("tmdbStatus");
     if (!v) { st.textContent = "尚未填写 TMDB key"; st.style.color = ""; return; }
     st.textContent = "检测中…"; st.style.color = "";
-    var url = "https://api.themoviedb.org/3/search/multi?query=test&api_key=" + encodeURIComponent(v) + "&language=zh-CN";
+    var url = tmdbBase() + "/search/multi?query=test&api_key=" + encodeURIComponent(v) + "&language=zh-CN";
     var ctrl = ("AbortController" in window) ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
     fetch(url, ctrl ? { signal: ctrl.signal } : {})
