@@ -423,6 +423,12 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
 .auth-err{font-size:12px;color:#B3261E;min-height:16px;margin:6px 0 0}
 #btnAuthGo{margin-top:4px}
 .auth-tip{font-size:11px;color:var(--dim2);line-height:1.7;margin-top:12px}
+.auth-local{display:none;flex-wrap:wrap;gap:6px;margin-top:10px}
+.auth-local.on{display:flex}
+.auth-local .lb{font-size:11px;color:var(--dim2);width:100%}
+.auth-local .chip{border:1px solid #DDE3EC;background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;
+  font-family:inherit;cursor:pointer}
+.auth-local .chip b{font-weight:600}
 .side-x{border:0;background:#EEF0F4;color:#4A4F57;width:32px;height:32px;border-radius:50%;font-size:19px;line-height:1;font-family:inherit;cursor:pointer}
 </style>
 </head>
@@ -546,6 +552,7 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
     </div>
     <p class="auth-err" id="authErr"></p>
     <button class="btn btn-full primary" id="btnAuthGo">注册并进入</button>
+    <div class="auth-local" id="authLocal"></div>
     <p class="auth-tip" id="authTip"></p>
   </div>
 </div>
@@ -1390,10 +1397,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-50"
+    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-51"
     : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-50");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-51");
 }
 
 function renderBoard(root, items){
@@ -3075,6 +3082,23 @@ function authMark(sel, bad){
   var el = document.getElementById(sel);
   if (el) el.style.borderColor = bad ? "#B3261E" : "";
 }
+function renderAuthLocal(){
+  var box = document.getElementById("authLocal");
+  if (!box) return;
+  if (AUTH_TAB !== "login") { box.className = "auth-local"; box.innerHTML = ""; return; }
+  var m = localAccts(), keys = Object.keys(m), html = "";
+  if (!keys.length) {
+    box.className = "auth-local on";
+    box.innerHTML = '<span class="lb">这台设备还没注册过账号（换手机/换浏览器后，本机账号不会跟过来）</span>';
+    return;
+  }
+  keys.forEach(function(k){
+    var a = m[k] || {}, uid = a.uid || k.replace(/^u_/, "");
+    html += '<button class="chip" data-uid="' + uid.replace(/"/g, "") + '"><b>' + uid.replace(/</g, "&lt;") + '</b></button>';
+  });
+  box.className = "auth-local on";
+  box.innerHTML = '<span class="lb">这台设备注册过，点一下填入账号：</span>' + html;
+}
 function setAuthTab(t){
   AUTH_TAB = t;
   Array.prototype.forEach.call(document.querySelectorAll("#authTabs .tab"), function(b){
@@ -3088,9 +3112,10 @@ function setAuthTab(t){
     ? "账号和密码以后换设备登录用；昵称只是展示名字，随时能改。"
     : "用注册时的账号和密码登录，你的看板和进度会跟着回来。";
   authErr("");
+  renderAuthLocal();
 }
 function openAuth(){
-  setAuthTab("reg");
+  setAuthTab(!S.account && Object.keys(localAccts()).length ? "login" : "reg");
   var tip = document.getElementById("authTip");
   if (tip && !isGitee()) {
     tip.innerHTML = "现在还没配云端同步，账号只记在这台设备上；要和朋友同步，登录后到「设置 → 同步」填一次 Gitee 仓库。";
@@ -3145,7 +3170,17 @@ function authGo(){
     finishAuth(uid, nick, hash);
     toast("账号 " + uid + " 已创建，昵称 " + nick);
   } else {
-    if (!acc) { authErr("没有这个账号，先注册一个"); setAuthTab("reg"); return; }
+    if (!acc) {
+      var others = Object.keys(m).map(function(k){ return (m[k] && m[k].uid) || k.replace(/^u_/, ""); });
+      setAuthTab("reg");
+      document.getElementById("authUid").value = uid;
+      document.getElementById("authPass").value = pass;
+      var msg = others.length
+        ? "这台设备没有账号 " + uid + "。本机注册过的有：" + others.join("、") + "。要用 " + uid + " 就在下面点「注册并进入」。"
+        : "这台设备是第一次用账号 " + uid + "（换手机或换浏览器后，本机注册的账号不会跟过来）。账号密码已填好，点「注册并进入」就能在这台设备用上；要跨设备同步数据得先配 Gitee。";
+      authErr(msg); toast(msg);
+      return;
+    }
     if (acc.hash !== hash) { authErr("密码不对，再试一次"); return; }
     finishAuth(acc.uid, acc.nick || acc.uid, hash);
     toast("欢迎回来，" + (acc.nick || acc.uid));
@@ -3287,6 +3322,15 @@ function bind(){
     el.addEventListener("keydown", function(ev){
       if (ev.key === "Enter") { ev.preventDefault(); authGo(); }
     });
+  });
+  /* 登录页点本机账号 chip 直接填入 */
+  var authLocal = document.getElementById("authLocal");
+  if (authLocal) authLocal.addEventListener("click", function(ev){
+    var chip = ev.target.closest ? ev.target.closest(".chip") : null;
+    if (!chip) return;
+    document.getElementById("authUid").value = chip.getAttribute("data-uid") || chip.textContent.trim();
+    authErr("");
+    try { document.getElementById("authPass").focus(); } catch(e){}
   });
   document.getElementById("btnMe").textContent = (S.me || "我").slice(0, 1);
   document.getElementById("btnMe").addEventListener("click", function(){
