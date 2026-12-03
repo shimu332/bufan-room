@@ -1489,10 +1489,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-63"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-64"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-63");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-64");
 }
 
 function renderBoard(root, items){
@@ -1994,11 +1994,12 @@ function anilistOnce(kw){
     var res = arr.map(function(m){
       var syn = (m.synonyms || []).filter(hasCJK)[0] || "";
       var native = (m.title && m.title.native) || "";
-      var name = hasCJK(kw) && syn ? syn : (native || syn || (m.title && m.title.romaji) || "");
-      var sub = native || (m.title && m.title.romaji) || "";
+      var romaji = (m.title && m.title.romaji) || "";
+      var name = syn || native || romaji;
+      var sub = (native && native !== name) ? native : (romaji && romaji !== name ? romaji : "");
       return {
         t: name,
-        sub: sub === name ? "" : sub,
+        sub: sub,
         cover: (m.coverImage || {}).large || "",
         ep: m.episodes || 0,
         y: (m.startDate || {}).year ? String(m.startDate.year) : "",
@@ -2183,29 +2184,34 @@ function dictCnForJa(ja){
 }
 
 /* 搜索结果缓存（按关键词，7 天），第二次搜同一个词秒出 */
-function loadSres(){ try { return JSON.parse(localStorage.getItem("fanqie_sres_v1") || "{}") || {}; } catch(e){ return {}; } }
-function saveSres(o){ try { localStorage.setItem("fanqie_sres_v1", JSON.stringify(o)); } catch(e){} }
+function loadSres(){ try { return JSON.parse(localStorage.getItem("fanqie_sres_v2") || "{}") || {}; } catch(e){ return {}; } }
+function saveSres(o){ try { localStorage.setItem("fanqie_sres_v2", JSON.stringify(o)); } catch(e){} }
 
 /* 日文原名 → 中文译名（有道，结果长期缓存） */
 function localizeTitles(list){
   var jobs = [];
   (list || []).slice(0, 8).forEach(function(x){
-    var ja = x.ja || "", cur = x.t || "";
-    if (!ja || (hasCJK(cur) && !hasKana(cur))) return;
-    var local = dictCnForJa(ja);
-    if (local) { x.t = toSim(local); if (!x.sub) x.sub = ja; return; }
-    jobs.push(translateKw(ja, "ja|zh-CN").then(function(zh){
+    var cur = x.t || "", probe = x.ja || cur;
+    if (hasCJK(cur) && !hasKana(cur)) return;   /* 已经是中文，不动 */
+    if (!probe) return;
+    var local = dictCnForJa(probe);
+    if (local && hasCJK(local) && !hasKana(local)) {
+      x.t = toSim(local); if (!x.sub) x.sub = probe; return;
+    }
+    var pair = hasKana(probe) ? "ja|zh-CN" : "en|zh-CN";
+    jobs.push(translateKw(probe, pair).then(function(zh){
       var out = (zh || "").trim();
       if (!out || !hasCJK(out) || hasKana(out)) return;
-      if (normKey(out) === normKey(ja)) return;
+      if (normKey(out) === normKey(probe)) return;
       x.t = toSim(out);
-      if (!x.sub) x.sub = ja;
+      if (!x.sub) x.sub = probe;
     }).catch(function(){}));
   });
   return Promise.all(jobs).then(function(){ return list; });
 }
 
 function searchAniList(kw){
+  if (!BGM_DICT) { return bgmInit().then(function(){ return searchAniList(kw); }); }
   var ck = normKey(kw), cache = loadSres();
   if (hasCJK(kw) && !BGM_DICT && !BGM_TRIED) {
     BGM_TRIED = true;
@@ -2421,7 +2427,7 @@ function doSearch(){
     });
   }
 
-  var done = 0, total = isAnime ? 3 : 0;
+  var done = 0, total = isAnime ? 4 : 0;
   function take(list){
     if (token !== S.searchToken) return;
     if (list && list.length) { pushUnique(list); rank(); merged = decorateResults(merged, kw); paint(merged); }
@@ -2451,6 +2457,7 @@ function doSearch(){
   if (isAnime) {
     searchAniList(kw).then(take, function(){ take([]); });
     searchTmdb(kw, "movie").then(take, function(){ take([]); });
+    searchTmdb(kw, "tv").then(take, function(){ take([]); });
     searchBangumi(kw).then(take, function(){ take([]); });
   } else {
     var srcs = [];
