@@ -1517,10 +1517,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-72"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-73"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-72");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-73");
 }
 
 function renderBoard(root, items){
@@ -3824,8 +3824,10 @@ function bind(){
       if (it2 && Array.isArray(it2.comments)) {
         it2.comments = it2.comments.filter(function(c){ return c.id !== cid; });
         kickCommentId(cid);
-        save(); bump(); render(); openDetail(it2.id);
-        showDetailView("comments");
+        save(); bump();
+        /* 只移除这一条 DOM，不整页重建，避免评论页闪烁 */
+        var row2 = document.querySelector('[data-cid="' + cid + '"]');
+        if (row2 && row2.parentNode) row2.parentNode.removeChild(row2);
         toast("已删除评论");
       }
       return;
@@ -3839,8 +3841,19 @@ function bind(){
         if (c3 && Array.isArray(c3.replies)) {
           c3.replies = c3.replies.filter(function(r){ return r.id !== rid; });
           kickCommentId(rid);
-          save(); bump(); render(); openDetail(it3.id);
-          showDetailView("comments");
+          save(); bump();
+          var rr = dr.closest(".reply-row");
+          if (rr && rr.parentNode) rr.parentNode.removeChild(rr);
+          /* 同步该条的追评计数，不重建整页 */
+          var shell = document.querySelector('[data-cid="' + rcid + '"]');
+          if (shell) {
+            var cnt = shell.querySelector(".reply-count");
+            var left = c3.replies.length;
+            if (cnt) {
+              if (left > 0) cnt.textContent = left + " 条追评";
+              else if (cnt.parentNode) cnt.parentNode.removeChild(cnt);
+            }
+          }
           toast("已删除追评");
         }
       }
