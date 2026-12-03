@@ -1390,10 +1390,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-49"
+    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-50"
     : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-49");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-50");
 }
 
 function renderBoard(root, items){
@@ -3069,6 +3069,11 @@ function saveLocalAccts(m){
 function authErr(msg){
   var el = document.getElementById("authErr");
   if (el) el.textContent = msg || "";
+  if (msg) toast(msg);
+}
+function authMark(sel, bad){
+  var el = document.getElementById(sel);
+  if (el) el.style.borderColor = bad ? "#B3261E" : "";
 }
 function setAuthTab(t){
   AUTH_TAB = t;
@@ -3115,12 +3120,11 @@ function authGo(){
   var uid = (document.getElementById("authUid").value || "").trim();
   var nick = (document.getElementById("authNick").value || "").trim();
   var pass = (document.getElementById("authPass").value || "").trim();
-  authErr("");
-  if (!uid) { authErr("先填账号"); return; }
-  if (!/^[0-9A-Za-z_\-\u4e00-\u9fa5]{2,20}$/.test(uid)) { authErr("账号 2～20 位，字母/数字/下划线，中文也行"); return; }
-  if (pass.length < 4) { authErr("密码至少 4 位"); return; }
-  if (AUTH_TAB === "reg" && !nick) { authErr("注册时填个昵称，好友会看到"); return; }
-  nick = nick || uid;
+  authErr(""); authMark("authUid", false); authMark("authNick", false); authMark("authPass", false);
+  if (!uid) { authErr("先填账号"); authMark("authUid", true); return; }
+  if (!/^[0-9A-Za-z_\-\u4e00-\u9fa5]{2,20}$/.test(uid)) { authErr("账号 2～20 位，字母/数字/下划线，中文也行"); authMark("authUid", true); return; }
+  if (pass.length < 4) { authErr("密码至少 4 位"); authMark("authPass", true); return; }
+  if (AUTH_TAB === "reg" && !nick) nick = uid;   /* 没填昵称就先用账号当昵称，随时能改 */
 
   if (isGitee()) {          /* 有云端仓库：走 Gitee 账号表，账号跨设备通用 */
     giteeLogin(uid, nick, pass);
