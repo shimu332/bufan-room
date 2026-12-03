@@ -1191,7 +1191,7 @@ function mergeLegacyIdentities(silent){
   if (silent) { applyMergePlan(plan, true); return; }
   uiConfirm("识别到以下合并：\n" + text + "\n\n合并后旧昵称成员会被删除，其进度、评分、评论归到账号下。", function(){
     applyMergePlan(plan, false);
-  });
+  }, "确定合并");
 }
 function applyMergePlan(plan, silent){
   plan.forEach(function(p){
@@ -1222,12 +1222,13 @@ function applyMergePlan(plan, silent){
   toast("已按账号合并 " + plan.length + " 组旧昵称");
 }
 /* App 内确认框：手机端原生 confirm 可能被容器拦截，这里自带一个 */
-function uiConfirm(msg, onYes){
+function uiConfirm(msg, onYes, yesText){
   var ov = document.createElement("div");
   ov.className = "uicf";
   ov.innerHTML = '<div class="uicf-box"><p></p><div class="uicf-row">' +
     '<button class="btn" data-a="no">取消</button>' +
-    '<button class="btn danger" data-a="yes">确定合并</button></div></div>';
+    '<button class="btn danger" data-a="yes"></button></div></div>';
+  ov.querySelector("[data-a=yes]").textContent = yesText || "确定";
   ov.querySelector("p").textContent = msg;
   function close(){ if (ov.parentNode) ov.parentNode.removeChild(ov); }
   ov.addEventListener("click", function(e){
@@ -1426,6 +1427,7 @@ function deleteItem(id){
     S.data.items.splice(Math.min(idx, S.data.items.length), 0, it);
     S.data.itemsKick = (S.data.itemsKick || []).filter(function(x){ return x !== id; });
     save(); bump(); render();
+    gPushLocal();   /* 同步撤销结果：把云端墓碑一并清掉，否则下次拉取又会被过滤掉 */
     toast("已恢复");
   }, 5000);
 }
@@ -1492,10 +1494,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-58"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-59"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-58");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-59");
 }
 
 function renderBoard(root, items){
@@ -4159,7 +4161,9 @@ function setupDrag(){
     e.preventDefault();
     // 手机长按也会触发 contextmenu，这里只处理真正的鼠标右键
     if (lastDownIsTouch || e.button !== 2) return;
-    deleteItem(c.getAttribute("data-id"));
+    var rid = c.getAttribute("data-id");
+    var rit = byId(rid);
+    uiConfirm("删除「" + (rit ? rit.title : "这条") + "」？删除后可用撤销恢复。", function(){ deleteItem(rid); }, "删除");
   });
 
   var srcCard = null, srcId = null, ghost = null, curCol = null;
