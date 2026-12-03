@@ -1211,15 +1211,53 @@ function persistShared(){
   bump();
 }
 /* 数字账号永远不能被当成“旧昵称”移出：旧版本按“4 位以上”判定，3 位账号被误踢，这里统一兜住 */
+/* 云端账号表里“确认已删除”的 uid：false = 云端已经没有这个人了 */
+var LIVE_UIDS = {};
 function cleanKick(list){
   var live = [myNick(), S.me];
   try { Object.keys(ACCT_MAP).forEach(function(u){ if (ACCT_MAP[u]) live.push(ACCT_MAP[u]); }); } catch(e){}
   return (list || []).filter(function(k){
     var v = String(k);
-    if (/^\d+$/.test(v)) return false;          /* 数字账号不是旧昵称 */
+    if (/^\d+$/.test(v)) return LIVE_UIDS[v] === false;  /* 数字账号：只有确认云端已删除的才允许留在踢人名单 */
     if (live.indexOf(v) >= 0) return false;       /* 账号当前昵称也是活人，不能踢 */
     return true;
   });
+}
+/* 云端账号表里已经不存在的数字 uid，本地残留就一并踢掉（换设备后幽灵成员自动消失） */
+function pruneGhostAccts(accounts){
+  accounts = accounts || {};
+  var liveSet = {};
+  Object.keys(accounts).forEach(function(k){
+    var v = accounts[k] || {};
+    var u = v.uid || v.name || "";
+    if (u) liveSet[String(u)] = 1;
+  });
+  var me = String((S.account && S.account.uid) || "");
+  var gone = [];
+  try { Object.keys(ACCT_MAP).forEach(function(u){ if (!liveSet[u] && u !== me) gone.push(u); }); } catch(e){}
+  ["progress","ratings"].forEach(function(k){
+    ((S.data && S.data.items) || []).forEach(function(it){
+      if (it[k]) Object.keys(it[k]).forEach(function(x){ if (!liveSet[x] && x !== me && /^\d+$/.test(x) && gone.indexOf(x) < 0) gone.push(x); });
+    });
+  });
+  ((S.data && S.data.members) || []).forEach(function(m){
+    if (/^\d+$/.test(String(m)) && !liveSet[String(m)] && String(m) !== me && gone.indexOf(String(m)) < 0) gone.push(String(m));
+  });
+  if (!gone.length) return false;
+  var kick = (S.data.membersKick || []).slice();
+  gone.forEach(function(u){
+    LIVE_UIDS[u] = false;
+    if (kick.indexOf(u) < 0) kick.push(u);
+    try { delete ACCT_MAP[u]; } catch(e){}
+  });
+  S.data.membersKick = kick;
+  S.data.members = (S.data.members || []).filter(function(m){ return gone.indexOf(String(m)) < 0; });
+  (S.data.items || []).forEach(function(it){
+    if (Array.isArray(it.members)) it.members = it.members.filter(function(m){ return gone.indexOf(String(m)) < 0; });
+    ["progress","ratings","comments"].forEach(function(k){ if (it[k] && typeof it[k] === "object") gone.forEach(function(u){ delete it[k][u]; }); });
+  });
+  try { localStorage.setItem("fanqie_acmap_v1", JSON.stringify(ACCT_MAP)); } catch(e){}
+  return true;
 }
 /* 成员以数据为准：名单 + 所有有条目/进度/评分的账号，再剔除已移出的人 */
 function membersAll(){
@@ -1397,10 +1435,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-51"
+    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-52"
     : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-51");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-52");
 }
 
 function renderBoard(root, items){
@@ -2595,6 +2633,7 @@ function gPull(force){
       G_HEAD_SHA = res.sha || sha || G_HEAD_SHA;
       var keys = gKeys();
       var changed = false;
+      if (pruneGhostAccts(res.json.accounts || {})) { try { save(); } catch(e){} render(); changed = true; }
       if (res.json.main) changed = mergeBoard(res.json.main, false) || changed;
       if (res.json.privs[keys.priv]) changed = mergePriv(res.json.privs[keys.priv], false) || changed;
       if (changed) { S.fromCloud = true; try { save(); } finally { S.fromCloud = false; } render(); }
