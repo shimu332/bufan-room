@@ -138,6 +138,12 @@ button{cursor:pointer;border:none;background:none;padding:0}
 .seg{display:flex;background:var(--bg2);border:none;border-radius:999px;padding:3px;gap:2px}
 .seg button{padding:8px 16px;border-radius:999px;font-size:13px;color:var(--dim);transition:background .15s,color .15s}
 .seg button.on{background:var(--card);color:var(--on-p-container);font-weight:600;box-shadow:0 1px 3px rgba(20,48,72,.12)}
+.kind-tabs{max-width:1180px;margin:0 auto;padding:8px 14px 0;display:flex;gap:8px}
+.kind-tabs .kt{flex:1;padding:9px 0;border-radius:12px;background:var(--bg2);color:var(--dim);font-size:14px;font-weight:600;transition:background .15s,color .15s}
+.kind-tabs .kt.on{background:var(--p-container);color:var(--on-p-container);box-shadow:0 1px 3px rgba(20,48,72,.12)}
+.kind-pick{display:flex;gap:6px;flex-wrap:wrap}
+.kind-pick .kp{padding:8px 14px;border-radius:999px;background:var(--bg2);color:var(--dim);font-size:13px;font-weight:600}
+.kind-pick .kp.on{background:var(--p-container);color:var(--on-p-container)}
 
 .board{max-width:1180px;margin:0 auto;padding:10px 14px 40px;display:grid;
   grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;overflow-x:clip}
@@ -464,7 +470,7 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
 </section>
 
 <div class="toolbar">
-  <button class="btn primary" id="btnAdd">＋ 加番</button>
+  <button class="btn primary" id="btnAdd">＋ 加入</button>
   <div class="tools">
     <div class="seg">
       <button class="on" data-view="board">看板</button>
@@ -476,6 +482,10 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
 </div>
 
 <main>
+  <div class="kind-tabs" id="kindTabs">
+    <button class="kt on" data-kind-tab="anime">追番</button>
+    <button class="kt" data-kind-tab="live">追剧影综</button>
+  </div>
   <section class="board" id="board"></section>
   <section class="rank" id="rank"></section>
   <div class="foot" id="foot"></div>
@@ -491,10 +501,19 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
 <div class="sheet sheet-top" id="sheetAdd">
   <div class="sheet-in">
     <div class="grab"></div>
-    <h2>添一部番</h2>
+    <h2>加到清单</h2>
     <p class="hint" id="addStatusTip" style="margin:4px 0 2px"></p>
     <div class="sec">
-      <p class="sec-t">在线搜索（自动带出封面和年份，搜不到可手动填）</p>
+      <p class="sec-t">类型</p>
+      <div class="kind-pick" id="kindPick">
+        <button class="kp on" data-k="tv">番剧</button>
+        <button class="kp" data-k="movie">电影</button>
+        <button class="kp" data-k="drama">电视剧</button>
+        <button class="kp" data-k="variety">综艺</button>
+      </div>
+    </div>
+    <div class="sec">
+      <p class="sec-t" id="addSearchTip">在线搜索（自动带出封面和年份，搜不到可手动填）</p>
       <div class="row">
         <input class="field" id="addKw" placeholder="输入番名，例如「进击的巨人」">
         <button class="btn mint" id="btnSearchKw">搜索</button>
@@ -674,7 +693,7 @@ textarea.field{min-height:62px;resize:vertical;line-height:1.5}
     <div class="panel" data-tab="more">
     <div class="sec">
       <p class="sec-t">电影 / 欧美动画检索（可选 TMDB key）</p>
-      <p class="hint">填 TMDB 免费 API key 后，电影、欧美卡通、子供向也能在线搜到并带海报；不填则只用现有动画库。key 只保存在本机。</p>
+      <p class="hint">「追剧影综」里的电影 / 电视剧 / 综艺，在线搜索走 TMDB：填免费 API key 就能自动带出封面和年份。不填也能手动添加，只是没有在线搜索结果。国内网络常连不上 api.themoviedb.org，连不上就手动填。key 只保存在本机。</p>
       <input class="field" id="setTmdb" placeholder="TMDB API key">
       <div class="row" style="margin-top:9px">
         <button class="btn mint" id="btnSaveTmdb">保存 TMDB key</button>
@@ -772,6 +791,7 @@ var S = {
   me: localStorage.getItem(LS_ME) || "",
   data: load(),
   view: "board",
+  kindTab: (function(){ try { return localStorage.getItem("fanqie_ktab_v1") || "anime"; } catch(e){ return "anime"; } })(),
   q: "",
   editingId: null,
   pendingCommentImg: "",
@@ -1343,7 +1363,23 @@ function scoreCount(it){
 }
 function myProgress(it){ return (it.progress && it.progress[meKey()]) || 0; }
 function isMovie(it){ return it.kind === "m" || it.kind === "movie"; }
-function movieTag(it){ return isMovie(it) ? '<span class="tag-sm">电影</span>' : ""; }
+/* 内容类型：番剧 / 动漫电影(m) / 电影 / 电视剧 / 综艺 —— 前两类归「追番」，后三类归「追剧影综」 */
+var KIND_LABEL = { tv: "番剧", m: "番剧", movie: "电影", drama: "电视剧", variety: "综艺" };
+function kindOf(it){
+  var k = (it && it.kind) || "tv";
+  if (k === "anime") k = "tv";
+  return KIND_LABEL[k] ? k : "tv";
+}
+function isAnimeKind(it){ var k = kindOf(it); return k === "tv" || k === "m"; }
+function kindLabel(it){ return KIND_LABEL[kindOf(it)] || ""; }
+function epsUnit(it){ var k = kindOf(it); return k === "variety" ? "期" : "集"; }
+function movieTag(it){
+  var k = kindOf(it);
+  if (k === "movie") return '<span class="tag-sm">电影</span>';
+  if (k === "drama") return '<span class="tag-sm" style="color:#1B6FB8;background:var(--p-container)">电视剧</span>';
+  if (k === "variety") return '<span class="tag-sm" style="color:#3A6B35;background:#E8F0E4">综艺</span>';
+  return "";
+}
 function groupKey(it){ return it.group || it.title || ""; }
 function seasonBadge(it){ return it.season ? '<span class="tag-sm" style="color:#1B6FB8;background:var(--p-container)">' + esc(it.season) + '</span>' : ""; }
 function nextSeason(cur){
@@ -1406,9 +1442,15 @@ function render(){
   Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function(x){
     x.classList.toggle("on", x.getAttribute("data-view") === S.view);
   });
+  Array.prototype.forEach.call(document.querySelectorAll("#kindTabs .kt"), function(x){
+    x.classList.toggle("on", x.getAttribute("data-kind-tab") === (S.kindTab || "anime"));
+  });
 
   var q = S.q.trim().toLowerCase();
+  var tab = S.kindTab || "anime";
   var items = S.data.items.filter(function(it){
+    var an = isAnimeKind(it);
+    if (tab === "anime" ? !an : an) return false;
     if (!q) return true;
     var hay = [it.title, it.note, it.addedBy, (it.members || []).join(" ")].join(" ").toLowerCase();
     return hay.indexOf(q) >= 0;
@@ -1435,10 +1477,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-54"
-    : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-55"
+    : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-54");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-55");
 }
 
 function renderBoard(root, items){
@@ -1449,7 +1491,7 @@ function renderBoard(root, items){
           +   '<div class="col-head"><i class="bar-tag" style="background:' + st.c + '"></i>' + st.name
           +     '<span class="cnt">' + list.length + '</span></div>'
           +   '<div class="col-body">';
-    if (!list.length) html += '<div class="empty-tip" data-col-add="' + st.k + '">＋ 点这里加番</div>';
+    if (!list.length) html += '<div class="empty-tip" data-col-add="' + st.k + '">＋ 点这里添加</div>';
     else list.forEach(function(it){ html += card(it); });
     html += '</div></div>';
   });
@@ -1554,7 +1596,7 @@ function openDetail(id){
       return '<div class="member-row">'
         + '<div class="nm' + (isMe ? " me" : "") + '">' + (S.isPriv && isMe ? '我的进度' : esc(nm) + (isMe ? '（我）' : '')) + '</div>'
         + '<button class="step" data-act="minus" data-m="' + esc(m) + '">−</button>'
-        + '<div class="ep-now">' + (tot ? p + '/' + tot : p + ' 集') + '</div>'
+        + '<div class="ep-now">' + (tot ? p + '/' + tot : p + ' ' + epsUnit(it)) + '</div>'
         + '<button class="step" data-act="plus" data-m="' + esc(m) + '">+</button>'
         + '</div>';
     }).join("") || '<div class="hint">还没有成员。先填昵称，朋友用同一个房间码进来后会各有一行进度。</div>';
@@ -1655,8 +1697,8 @@ function openDetail(id){
     + '<div class="row"><input class="field" id="itSeason" placeholder="S1" value="' + esc(it.season || "") + '" style="flex:1">'
     + '<button class="btn mint" id="btnAddSeason">＋ 加下一季</button></div></div>'
     + (movie ? '' :
-      '<div class="sec"><p class="sec-t">各自追番进度（互不干扰，防剧透）</p>' + memRows + '</div>'
-      + '<div class="sec"><p class="sec-t">总集数（可修改；多季/长篇填全季总数，留空不显示分母）</p>'
+      '<div class="sec"><p class="sec-t">各自追' + (kindOf(it) === "variety" ? "看" : "番") + '进度（互不干扰，防剧透）</p>' + memRows + '</div>'
+      + '<div class="sec"><p class="sec-t">总' + epsUnit(it) + '数（可修改；多季/长篇填全季总数，留空不显示分母）</p>'
       + '<input class="field" id="itEps" type="number" min="0" inputmode="numeric" placeholder="例如 24" value="' + (tot || '') + '"></div>')
     + '<div class="sec"><p class="sec-t">我的评分</p><div class="score-grid">' + cells + '</div></div>'
     + '<div class="sec"><p class="sec-t">备注 / 推荐理由</p>'
@@ -1828,7 +1870,29 @@ function addSheet(status){
   var st = STATUS_MAP[S.draftStatus] || STATUS[0];
   var tip = document.getElementById("addStatusTip");
   if (tip) tip.textContent = "将加入：" + st.name;
+  setAddKind(S.addKind || ((S.kindTab || "anime") === "anime" ? "tv" : "movie"));
   showSheet("sheetAdd");
+}
+/* 添加抽屉的类型选择：改按钮高亮、占位文案，并决定集数/期数输入 */
+function setAddKind(k){
+  S.addKind = KIND_LABEL[k] ? k : "tv";
+  Array.prototype.forEach.call(document.querySelectorAll("#kindPick .kp"), function(b){
+    b.classList.toggle("on", b.getAttribute("data-k") === S.addKind);
+  });
+  var ep = document.getElementById("mEp"), tt = document.getElementById("mTitle");
+  var kw = document.getElementById("addKw"), tipEl = document.getElementById("addSearchTip");
+  var label = KIND_LABEL[S.addKind];
+  if (tt) tt.placeholder = (S.addKind === "tv" ? "番名（必填）" : label + "名（必填）");
+  if (kw) kw.placeholder = S.addKind === "tv" ? "输入番名，例如「进击的巨人」" : "输入" + label + "名，例如「" + (S.addKind === "movie" ? "流浪地球" : S.addKind === "drama" ? "狂飙" : "奔跑吧") + "」";
+  if (tipEl) tipEl.textContent = S.addKind === "tv"
+    ? "在线搜索（自动带出封面和年份，搜不到可手动填）"
+    : "在线搜索（走 TMDB，需要先在设置里填 TMDB key）";
+  if (ep) {
+    var isMov = S.addKind === "movie";
+    ep.style.display = isMov ? "none" : "";
+    ep.placeholder = "总" + epsUnit({ kind: S.addKind });
+    if (isMov) ep.value = "";
+  }
 }
 
 function norm(f){
@@ -1924,7 +1988,7 @@ function anilistOnce(kw){
         cover: (m.coverImage || {}).large || "",
         ep: m.episodes || 0,
         y: (m.startDate || {}).year ? String(m.startDate.year) : "",
-        kind: m.format === "MOVIE" ? "movie" : "tv",
+        kind: m.format === "MOVIE" ? "m" : "tv",
         desc: "",
         ro: (m.title && m.title.romaji) || "",
         ja: native || "",
@@ -2219,29 +2283,36 @@ function searchBangumi(kw){
   }).catch(function(){ return []; });
 }
 
-function searchTmdb(kw){
+function searchTmdb(kw, wantKind){
   var key = S.cfg && S.cfg.tmdb;
   if (!key) return Promise.resolve([]);
-  var url = "https://api.themoviedb.org/3/search/multi?query=" + encodeURIComponent(kw)
+  var k = wantKind || "movie";
+  var type = (k === "drama" || k === "variety") ? "tv" : "multi";
+  var url = "https://api.themoviedb.org/3/search/" + type + "?query=" + encodeURIComponent(kw)
     + "&api_key=" + encodeURIComponent(key) + "&language=zh-CN";
   return fetch(url).then(function(r){
     if (!r.ok) throw new Error("http " + r.status);
     return r.json();
   }).then(function(j){
     var arr = (j && j.results) || [];
-    return arr.filter(function(m){ return m.media_type === "movie" || m.media_type === "tv"; })
+    return arr.filter(function(m){
+      if (k === "movie") return m.media_type === "movie" || !m.media_type && !!m.title;
+      return m.media_type === "tv" || (!m.media_type && !!m.name);
+    })
       .map(function(m){
-        var isMovie = m.media_type === "movie";
         var name = m.title || m.name || m.original_title || m.original_name || "";
         var date = m.release_date || m.first_air_date || "";
         var poster = m.poster_path ? "https://image.tmdb.org/t/p/w185" + m.poster_path : "";
+        var genres = m.genre_ids || [];
+        var kind = k;
+        if (k === "drama" || k === "variety") kind = (genres.indexOf(10764) >= 0) ? "variety" : "drama";
         return {
           t: name,
-          sub: m.original_name && m.original_name !== name ? m.original_name : "",
+          sub: (m.original_name || m.original_title) && (m.original_name || m.original_title) !== name ? (m.original_name || m.original_title) : "",
           cover: poster,
           ep: 0,
           y: date ? date.slice(0, 4) : "",
-          kind: isMovie ? "movie" : "tv",
+          kind: kind,
           desc: m.overview || "",
           from: "TMDB"
         };
@@ -2251,14 +2322,18 @@ function searchTmdb(kw){
 
 function doSearch(){
   var kw = document.getElementById("addKw").value.trim();
-  if (!kw) { toast("先输入番名"); return; }
+  var k = S.addKind || "tv";
+  var isAnime = (k === "tv" || k === "m");
+  if (!kw) { toast(isAnime ? "先输入番名" : "先输入" + KIND_LABEL[k] + "名"); return; }
   S.lastKw = kw;
   S.searchToken = (S.searchToken || 0) + 1;
   var token = S.searchToken;
   document.getElementById("resList").innerHTML = "";
 
   var ck = normKey(kw), sc = loadSres(), hit = sc[ck];
-  var merged = decorateResults(aliasRecall(kw).concat(searchLocal(kw)).map(norm), kw);
+  var merged = isAnime
+    ? decorateResults(aliasRecall(kw).concat(searchLocal(kw)).map(norm), kw)
+    : [];
   if (hit && hit.list && hit.list.length && (Date.now() - (hit.t || 0) < 604800000)) {
     hit.list.forEach(function(x){
       var same = merged.some(function(m){ return normKey(m.title) === normKey(x.title); });
@@ -2289,7 +2364,7 @@ function doSearch(){
     });
   }
 
-  var done = 0, total = 3;
+  var done = 0, total = isAnime ? 3 : 1;
   function take(list){
     if (token !== S.searchToken) return;
     if (list && list.length) { pushUnique(list); rank(); merged = decorateResults(merged, kw); paint(merged); }
@@ -2306,16 +2381,25 @@ function doSearch(){
       var c2 = loadSres();
       c2[ck] = { t: Date.now(), list: merged.slice(0, 15) };
       var keys = Object.keys(c2);
-      if (keys.length > 80) { keys.sort(function(a,b){ return (c2[a].t||0) - (c2[b].t||0); }); keys.slice(0, keys.length - 80).forEach(function(k){ delete c2[k]; }); }
+      if (keys.length > 80) { keys.sort(function(a,b){ return (c2[a].t||0) - (c2[b].t||0); }); keys.slice(0, keys.length - 80).forEach(function(kk){ delete c2[kk]; }); }
       saveSres(c2);
     } else {
+      var emptyTip = isAnime
+        ? '没搜到。可以试：<br>· 日文原名（如「多聞くん今どっち!?」）<br>· 罗马音 / 英文名<br>· 或直接在下面手动填；加过一次后，这个中文名以后会自动记住。'
+        : ('没搜到。可以试：<br>· 中文名换个写法（如全称 / 别名）<br>· 英文原名<br>· 或直接在下面手动填' + (S.cfg && S.cfg.tmdb ? '。' : '；想自动带出封面，需要先在「设置 → TMDB」填 key（国内网络可能连不上，这就只能手动填）。'));
       document.getElementById("resList").innerHTML =
-        (Date.now() < aliCool ? '<div class="hint">搜索太频繁，被限流了，等一会儿再搜。</div>' : '<div class="hint">没搜到。可以试：<br>· 日文原名（如「多聞くん今どっち!?」）<br>· 罗马音 / 英文名<br>· 或直接在下面手动填；加过一次后，这个中文名以后会自动记住。</div>');
+        (Date.now() < aliCool ? '<div class="hint">搜索太频繁，被限流了，等一会儿再搜。</div>' : '<div class="hint">' + emptyTip + '</div>');
     }
   }
-  searchAniList(kw).then(take, function(){ take([]); });
-  searchTmdb(kw).then(take, function(){ take([]); });
-  searchBangumi(kw).then(take, function(){ take([]); });
+  if (isAnime) {
+    searchAniList(kw).then(take, function(){ take([]); });
+    searchTmdb(kw, "movie").then(take, function(){ take([]); });
+    searchBangumi(kw).then(take, function(){ take([]); });
+  } else if (S.cfg && S.cfg.tmdb) {
+    searchTmdb(kw, k).then(take, function(){ take([]); });
+  } else {
+    document.getElementById("resList").innerHTML = '<div class="hint">搜索影综需要 TMDB key：设置 → TMDB 里填一个。<br>国内网络常连不上 api.themoviedb.org，这种情况直接在下面手动填写也能加。</div>';
+  }
 }
 
 function paint(list){
@@ -2332,13 +2416,16 @@ function paint(list){
       +   '<span>' + esc(f.title.slice(0, 1)) + '</span>'
       + '</div>'
       + '<div class="ri"><b>' + esc(f.title) + '</b>'
-      +   '<span>' + esc((f.sub ? f.sub + " · " : "") + (f.year || "") + ((f.kind === "m" || f.kind === "movie") ? " 电影" : "") + (f.from ? " · " + f.from : "") + " · 点我加入") + '</span></div>'
+      +   '<span>' + esc((f.sub ? f.sub + " · " : "") + (f.year || "") + (KIND_LABEL[f.kind] && f.kind !== "tv" && f.kind !== "m" ? " " + KIND_LABEL[f.kind] : (f.kind === "m" ? " 电影" : "")) + (f.from ? " · " + f.from : "") + " · 点我加入") + '</span></div>'
       + '</div>';
   }).join("");
   box._list = list;
   Array.prototype.forEach.call(box.querySelectorAll(".res-item"), function(el){
     el.addEventListener("click", function(){
       var f = box._list[Number(el.getAttribute("data-i"))];
+      var cur = S.addKind || "tv";
+      if (cur === "tv" || cur === "m") { if (f.kind === "movie") f.kind = "m"; }
+      else if (isAnimeKind(f)) { f.kind = cur; }
       pushItem(f);
       rememberAlias(S.lastKw, f);
       if (S.lastKw && hasCJK(S.lastKw)) toast("已加入「" + f.title + "」，并记住中文名「" + S.lastKw + "」");
@@ -2372,6 +2459,8 @@ function pushItem(o){
   };
   it.members.forEach(function(m){ it.progress[m] = 0; });
   S.data.items.unshift(it);
+  S.kindTab = isAnimeKind(it) ? "anime" : "live";
+  try { localStorage.setItem("fanqie_ktab_v1", S.kindTab); } catch(e){}
   save(); bump(); render();
   return it;
 }
@@ -3523,6 +3612,14 @@ function bind(){
     document.getElementById("btnSearchDone").addEventListener("click", function(){ closeSheets(); });
   })();
 
+  Array.prototype.forEach.call(document.querySelectorAll("#kindTabs .kt"), function(b){
+    b.addEventListener("click", function(){
+      S.kindTab = b.getAttribute("data-kind-tab") || "anime";
+      try { localStorage.setItem("fanqie_ktab_v1", S.kindTab); } catch(e){}
+      render();
+    });
+  });
+
   Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function(b){
     b.addEventListener("click", function(){
       Array.prototype.forEach.call(document.querySelectorAll(".seg button"), function(x){ x.classList.remove("on"); });
@@ -3737,14 +3834,19 @@ function bind(){
       pv.innerHTML = '<img src="' + esc(v) + '" alt="封面预览" referrerpolicy="no-referrer" onerror="this.parentElement.hidden=true">';
     } else if (!v) { pv.hidden = true; pv.innerHTML = ""; }
   });
+  Array.prototype.forEach.call(document.querySelectorAll("#kindPick .kp"), function(b){
+    b.addEventListener("click", function(){ setAddKind(b.getAttribute("data-k")); });
+  });
   document.getElementById("btnManual").addEventListener("click", function(){
     var title = document.getElementById("mTitle").value.trim();
-    if (!title) { toast("先填番名"); return; }
+    var k = S.addKind || "tv";
+    if (!title) { toast(k === "tv" ? "先填番名" : "先填" + KIND_LABEL[k] + "名"); return; }
     pushItem({
       title: title,
-      eps: Number(document.getElementById("mEp").value) || 0,
+      eps: k === "movie" ? 1 : (Number(document.getElementById("mEp").value) || 0),
       year: document.getElementById("mYear").value.trim(),
       cover: document.getElementById("mCover").value.trim(),
+      kind: k,
       desc: "", tags: []
     });
     closeSheets(); toast("已加入「" + title + "」");
