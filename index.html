@@ -264,7 +264,8 @@ body.dragging-on,body.dragging-on *{touch-action:none !important}
 .cswipe-del{position:absolute;top:0;right:0;width:72px;height:100%;border:none;background:#BA1A1A;color:#fff;
   display:flex;align-items:center;justify-content:center;z-index:2;border-radius:0;font:inherit;font-weight:600;
   opacity:0;pointer-events:none;transition:opacity .15s ease}
-.cswipe.open .cswipe-del,body.swiping-c .cswipe .cswipe-del{opacity:1;pointer-events:auto}
+/* 只有当前打开的这一条露出删除红条，避免其他评论一起红闪 */
+.cswipe.open .cswipe-del{opacity:1;pointer-events:auto}
 .cswipe .rank-quote{position:relative;background:var(--card);width:100%;box-sizing:border-box;margin-top:0;border-radius:12px}
 .cswipe-front{position:relative;z-index:1;background:var(--card);width:100%;box-sizing:border-box;border-radius:12px;transition:transform .2s ease}
 .cswipe.open .cswipe-front{transform:translateX(-72px)}
@@ -1498,10 +1499,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-68"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-69"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-68");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-69");
 }
 
 function renderBoard(root, items){
@@ -4456,13 +4457,15 @@ function setupSwipe(){
 /* ---------- 详情内：本人评论右滑露出删除 ---------- */
 function setupCommentSwipe(){
   var body = document.getElementById("detailBody");
-  var ACT = 64;
+  var ACT = 72;
   var wrap = null, card = null, startX = 0, startY = 0;
   var tracking = false, decided = false, horizontal = false;
 
   body.addEventListener("touchstart", function(e){
     var w = e.target.closest(".cswipe");
     if (!w) return;
+    /* 同一时刻只允许一条处于打开态，点别的先关掉旧的 */
+    body.querySelectorAll(".cswipe.open").forEach(function(o){ if (o !== w) o.classList.remove("open"); });
     wrap = w; card = w.querySelector(".cswipe-front") || w.querySelector(".rank-quote");
     startX = e.touches[0].clientX; startY = e.touches[0].clientY;
     tracking = true; decided = false; horizontal = false;
@@ -4478,7 +4481,6 @@ function setupCommentSwipe(){
     }
     if (!horizontal) return;
     e.preventDefault();
-    document.body.classList.add("swiping-c");
     var base = wrap.classList.contains("open") ? -ACT : 0;
     var tx = Math.max(-ACT, Math.min(0, base + dx));
     card.style.transition = "none";
@@ -4488,12 +4490,15 @@ function setupCommentSwipe(){
   function end(){
     if (!tracking) return;
     tracking = false;
-    document.body.classList.remove("swiping-c");
     if (card) {
       var tx = parseFloat((card.style.transform || "").replace(/[^-\d.]/g, "")) || 0;
       card.style.transition = ""; card.style.transform = "";
-      if (horizontal && tx < -ACT / 2) wrap.classList.add("open");
-      else wrap.classList.remove("open");
+      /* 只有明确横向拖动过才切换 open；单纯点按（位移很小）保持原状态，
+         否则点删除按钮时会先把 open 撤掉，导致点击落空 */
+      if (horizontal && Math.abs(tx) > 8) {
+        if (tx < -ACT / 2) wrap.classList.add("open");
+        else wrap.classList.remove("open");
+      }
     }
     wrap = null; card = null; horizontal = false; decided = false;
   }
