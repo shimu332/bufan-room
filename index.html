@@ -860,6 +860,7 @@ function noteAccts(accounts){
     if (n && ACCT_MAP[String(u)] !== n) { ACCT_MAP[String(u)] = n; dirty = true; }
   });
   if (dirty) { try { localStorage.setItem("fanqie_acmap_v1", JSON.stringify(ACCT_MAP)); } catch(e){} }
+  return dirty;
 }
 function nickOfUid(uid){
   if (!uid) return "";
@@ -1488,10 +1489,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-62"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-63"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-62");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-63");
 }
 
 function renderBoard(root, items){
@@ -1693,7 +1694,7 @@ function openDetail(id){
     +       (it.year ? '<span>' + esc(it.year) + '</span>' : '')
     +       seasonBadge(it) + movieTag(it)
     +       (scoreCount(it) ? '<span class="score-badge">★ ' + fmtScore(avg) + ' / ' + scoreCount(it) + '人</span>' : '')
-    +       '<span>' + esc(it.addedBy || "") + ' 添加</span>'
+    +       '<span>' + esc(it.addedByUid ? (nickOfUid(String(it.addedByUid)) || it.addedBy || "") : (it.addedBy || "")) + ' 添加</span>'
     +     '</div>'
     +     '<div>' + (it.tags || []).map(function(t){ return '<span class="tag-sm">' + esc(t) + '</span>'; }).join("") + '</div>'
     +   '</div>'
@@ -2775,10 +2776,12 @@ function gPush(now){
     var attempt = function(n){
       gGet().then(function(res){
         var keys = gKeys();
+        var acctDirty = noteAccts(res.json.accounts || {});
         if (pruneGhostAccts(res.json.accounts || {})) { try { save(); } catch(e){} }
         if (res.json.main) mergeBoard(res.json.main, false);      /* 好友/别处的共享看板改动先并进来 */
         if (res.json.privs[keys.priv]) mergePriv(res.json.privs[keys.priv], false);
         var accountsNow = upsertLocalAcct(res.json.accounts || {});
+        if (acctDirty) render();
         var boardNow = gBoardSnap(), privNow = gPrivSnap();
         var changed = res.sha ? (coreOf(res.json.main, res.json.privs[keys.priv]) !== coreOf(boardNow, privNow)) : true;
         if (!changed) { setPill(true, "已同步"); gSyncLock = false; gFailCount = 0; return; }
@@ -2853,6 +2856,7 @@ function gPull(force){
       G_HEAD_SHA = res.sha || sha || G_HEAD_SHA;
       var keys = gKeys();
       var changed = false;
+      if (noteAccts(res.json.accounts || {})) { render(); changed = true; }
       if (pruneGhostAccts(res.json.accounts || {})) { try { save(); } catch(e){} render(); changed = true; }
       if (res.json.main) changed = mergeBoard(res.json.main, false) || changed;
       if (res.json.privs[keys.priv]) changed = mergePriv(res.json.privs[keys.priv], false) || changed;
