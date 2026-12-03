@@ -1435,10 +1435,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-53"
+    ? "共 " + S.data.items.length + " 部番 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-54"
     : ("共 " + S.data.items.length + " 部番 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-53");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-54");
 }
 
 function renderBoard(root, items){
@@ -2463,6 +2463,51 @@ function b64dec(b){
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder().decode(bytes);
 }
+/** 图片压缩：把 data URL 缩到指定宽度并存成 JPEG，避免封面把同步文件撑到 1MB 以上 */
+function shrinkDataUrl(url, maxW, quality, cb){
+  if (!url || !/^data:image\//.test(url)) { cb(url); return; }
+  var img = new Image();
+  img.onload = function(){
+    try {
+      var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      if (!w || !h) { cb(url); return; }
+      var sc = Math.min(1, maxW / w);
+      var cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+      var cv = document.createElement("canvas");
+      cv.width = cw; cv.height = ch;
+      var ctx = cv.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cw, ch);
+      ctx.drawImage(img, 0, 0, cw, ch);
+      var out = cv.toDataURL("image/jpeg", quality);
+      cb(out.length < url.length ? out : url);
+    } catch(e){ cb(url); }
+  };
+  img.onerror = function(){ cb(url); };
+  img.src = url;
+}
+function shrinkImgFile(f, maxW, quality, cb){
+  var rd = new FileReader();
+  rd.onload = function(){ shrinkDataUrl(rd.result, maxW, quality, cb); };
+  rd.readAsDataURL(f);
+}
+/* 老数据里已经塞进去的超大封面，打开后自动压一次，压完自动同步 */
+function shrinkStoredCovers(){
+  var boards = [S.data, S.privData].filter(Boolean);
+  var jobs = [];
+  boards.forEach(function(bd){
+    (bd.items || []).forEach(function(it){
+      var c = it && it.cover;
+      if (typeof c === "string" && /^data:image\//.test(c) && c.length > 90000) jobs.push(it);
+    });
+  });
+  if (!jobs.length) return;
+  var i = 0;
+  (function next(){
+    if (i >= jobs.length) { save(); bump(); render(); toast("封面已压缩，正在同步"); return; }
+    var it = jobs[i++], old = it.cover;
+    shrinkDataUrl(old, 420, 0.82, function(u){ it.cover = u; next(); });
+  })();
+}
 function gUrl(){
   var g = gcfg();
   return GITEE_API + g.slug + "/contents/" + encodeURIComponent(g.path) +
@@ -2539,11 +2584,26 @@ function gPrivSnap(){
   return { items: pv.items || [], members: pv.members || [], itemsKick: pv.itemsKick || [], rev: pv.rev || 0,
     updatedAt: pv.updatedAt || 0 };
 }
+/* 比较两端内容时忽略易变字段，否则两台设备会互相以为对方改了东西，无限来回推送 */
+function canonItem(it){
+  if (!it || typeof it !== "object") return it;
+  var o = {};
+  Object.keys(it).forEach(function(k){ if (k !== "upd") o[k] = it[k]; });
+  ["progress", "ratings"].forEach(function(k){
+    if (o[k] && typeof o[k] === "object") {
+      var s = {};
+      Object.keys(o[k]).sort().forEach(function(x){ s[x] = o[k][x]; });
+      o[k] = s;
+    }
+  });
+  return o;
+}
 function coreOf(board, priv){
   return JSON.stringify({
-    b: (board && board.items) || [],
-    m: (board && board.members) || [],
-    p: (priv && priv.items) || []
+    b: ((board && board.items) || []).map(canonItem),
+    m: ((board && board.members) || []).slice().sort(),
+    k: (board && board.membersKick) || [],
+    p: ((priv && priv.items) || []).map(canonItem)
   });
 }
 /* 上行：先读云端逐块合并，再整体写回；sha 冲突自动重来，连续操作只提交一次 */
@@ -3633,46 +3693,40 @@ function bind(){
   document.getElementById("mCoverFile").addEventListener("change", function(e){
     var f = e.target.files && e.target.files[0];
     if (!f) return;
-    if (f.size > 1.5 * 1024 * 1024) { toast("图片太大（建议 1.5MB 以内）"); e.target.value = ""; return; }
-    var rd = new FileReader();
-    rd.onload = function(){
-      var url = rd.result;
+    if (f.size > 6 * 1024 * 1024) { toast("图片太大（建议 6MB 以内）"); e.target.value = ""; return; }
+    shrinkImgFile(f, 420, 0.82, function(url){
       document.getElementById("mCover").value = url;
       var pv = document.getElementById("mCoverPrev");
       pv.hidden = false; pv.innerHTML = '<img src="' + url + '" alt="封面预览">';
-    };
-    rd.readAsDataURL(f);
+    });
+    e.target.value = "";
   });
   document.getElementById("detailCoverFile").addEventListener("change", function(e){
     var f = e.target.files && e.target.files[0];
     if (!f) return;
-    if (f.size > 1.5 * 1024 * 1024) { toast("图片太大（建议 1.5MB 以内）"); e.target.value = ""; return; }
+    if (f.size > 6 * 1024 * 1024) { toast("图片太大（建议 6MB 以内）"); e.target.value = ""; return; }
     var it = byId(S.editingId);
     if (!it) { e.target.value = ""; return; }
-    var rd = new FileReader();
-    rd.onload = function(){
-      it.cover = rd.result;
+    shrinkImgFile(f, 420, 0.82, function(url){
+      it.cover = url;
       save(); bump(); render(); openDetail(it.id);
       toast("封面已更新");
-    };
-    rd.readAsDataURL(f);
+    });
     e.target.value = "";
   });
   document.getElementById("commentImgFile").addEventListener("change", function(e){
     var f = e.target.files && e.target.files[0];
     if (!f) return;
-    if (f.size > 1.5 * 1024 * 1024) { toast("图片太大（建议 1.5MB 以内）"); e.target.value = ""; return; }
-    var rd = new FileReader();
-    rd.onload = function(){
-      S.pendingCommentImg = rd.result;
+    if (f.size > 6 * 1024 * 1024) { toast("图片太大（建议 6MB 以内）"); e.target.value = ""; return; }
+    shrinkImgFile(f, 640, 0.85, function(url){
+      S.pendingCommentImg = url;
       var pv = document.getElementById("commentImgPrev");
       if (pv) {
         pv.hidden = false;
         var th = document.getElementById("commentImgThumb");
-        if (th) th.src = rd.result;
+        if (th) th.src = url;
       }
-    };
-    rd.readAsDataURL(f);
+    });
     e.target.value = "";
   });
   document.getElementById("mCover").addEventListener("input", function(){
@@ -4315,6 +4369,8 @@ startPolling();
 /* 自动归并：同一账号的历史旧昵称，只保留最新昵称（仅处理有账号证据的条目，静默执行一次） */
 setTimeout(function(){ try { mergeLegacyIdentities(true); } catch(e){} }, 3000);
 setTimeout(function(){ try { mergeLegacyIdentities(true); } catch(e){} }, 9000);
+/* 老封面瘦身：把历史塞进去的 1MB 级内嵌图片压到几十 KB，避免同步超大文件超时 */
+setTimeout(function(){ try { shrinkStoredCovers(); } catch(e){} }, 1200);
 
 })();
 </script>
