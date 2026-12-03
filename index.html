@@ -847,6 +847,14 @@ function nickOf(key){
   if (S.account && key === String(S.account.uid || "")) return S.account.nick || "";
   return "";
 }
+/* 评论/追评归属的展示名：查到昵称用昵称，查不到的历史数字键显示「无名用户」，不裸露数字 */
+function displayName(key){
+  var n = nickOf(key);
+  if (n) return n;
+  key = String(key || "");
+  if (/^\d+$/.test(key)) return "无名用户";
+  return key || "无名用户";
+}
 /* 云端账号表里 uid -> 最新昵称，用于角标显示别人的当前昵称 */
 var ACCT_MAP = (function(){
   try { return JSON.parse(localStorage.getItem("fanqie_acmap_v1") || "{}") || {}; } catch(e){ return {}; }
@@ -1499,10 +1507,10 @@ function render(){
     : (S.data.sub || "");
 
   document.getElementById("foot").textContent = S.isPriv
-    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-69"
+    ? "共 " + S.data.items.length + " 部 · 私人看板 · 登录同一账号即跨设备同步 · 版本 12.08-70"
     : ("共 " + S.data.items.length + " 部 · 房间 " + (S.data.room || "—") +
        " · " + S.data.members.length + " 位成员 · 每次改动自动保存" +
-       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-69");
+       (isOnline() ? "，并在云端实时同步" : "在本机（换设备不会同步）") + " · 版本 12.08-70");
 }
 
 function renderBoard(root, items){
@@ -1635,7 +1643,7 @@ function openDetail(id){
   var comments = (it.comments || []).slice().sort(function(a, b){ return (a.at || 0) - (b.at || 0); });
   var cmtHtml = comments.map(function(c){
     var isMe = c.member === meKey();
-    var who = esc(nickOf(c.member) || c.member) + (isMe ? "（我）" : "");
+    var who = esc(displayName(c.member)) + (isMe ? "（我）" : "");
     var replies = Array.isArray(c.replies) ? c.replies : [];
     var body = '<div class="rank-quote"><b>' + who + '</b>'
       + (c.comment ? ' · ' + esc(c.comment) : '')
@@ -1644,7 +1652,7 @@ function openDetail(id){
 
     var repliesHtml = replies.map(function(r){
       var rMe = r.member === meKey();
-      var rwho = esc(nickOf(r.member) || r.member) + (rMe ? "（我）" : "");
+      var rwho = esc(displayName(r.member)) + (rMe ? "（我）" : "");
       var rbody = '<div class="reply-quote"><b>' + rwho + '</b>'
         + (r.comment ? ' · ' + esc(r.comment) : '')
         + (r.commentImg ? '<img class="comment-img reply-img" data-img="' + esc(r.commentImg) + '" src="' + esc(r.commentImg) + '" alt="追评选图">' : '')
@@ -4460,6 +4468,7 @@ function setupCommentSwipe(){
   var ACT = 72;
   var wrap = null, card = null, startX = 0, startY = 0;
   var tracking = false, decided = false, horizontal = false;
+  var curDx = 0, wasOpen = false;
 
   body.addEventListener("touchstart", function(e){
     var w = e.target.closest(".cswipe");
@@ -4468,6 +4477,7 @@ function setupCommentSwipe(){
     body.querySelectorAll(".cswipe.open").forEach(function(o){ if (o !== w) o.classList.remove("open"); });
     wrap = w; card = w.querySelector(".cswipe-front") || w.querySelector(".rank-quote");
     startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+    curDx = 0; wasOpen = w.classList.contains("open");
     tracking = true; decided = false; horizontal = false;
   }, {passive:true});
 
@@ -4481,7 +4491,8 @@ function setupCommentSwipe(){
     }
     if (!horizontal) return;
     e.preventDefault();
-    var base = wrap.classList.contains("open") ? -ACT : 0;
+    curDx = dx;
+    var base = wasOpen ? -ACT : 0;
     var tx = Math.max(-ACT, Math.min(0, base + dx));
     card.style.transition = "none";
     card.style.transform = "translateX(" + tx + "px)";
@@ -4491,16 +4502,16 @@ function setupCommentSwipe(){
     if (!tracking) return;
     tracking = false;
     if (card) {
-      var tx = parseFloat((card.style.transform || "").replace(/[^-\d.]/g, "")) || 0;
       card.style.transition = ""; card.style.transform = "";
-      /* 只有明确横向拖动过才切换 open；单纯点按（位移很小）保持原状态，
+      /* 只有明确横向拖动过（累计位移>8）才切换 open；单纯点按保持原状态，
          否则点删除按钮时会先把 open 撤掉，导致点击落空 */
-      if (horizontal && Math.abs(tx) > 8) {
-        if (tx < -ACT / 2) wrap.classList.add("open");
+      if (horizontal && Math.abs(curDx) > 8) {
+        var openNow = wasOpen ? (curDx > ACT / 2) : (curDx < -ACT / 2);
+        if (openNow) wrap.classList.add("open");
         else wrap.classList.remove("open");
       }
     }
-    wrap = null; card = null; horizontal = false; decided = false;
+    wrap = null; card = null; horizontal = false; decided = false; curDx = 0;
   }
   body.addEventListener("touchend", end);
   body.addEventListener("touchcancel", end);
